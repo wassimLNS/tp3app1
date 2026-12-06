@@ -1,2 +1,7 @@
 * text=auto eol=lf
 *.pdf binary
+*.key binary
+*.parquet binary
+*.sqlite3 binary
+*.pyc binary
+*.png binary

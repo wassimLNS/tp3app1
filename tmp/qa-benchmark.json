@@ -1,0 +1,92 @@
+{
+  "rows": [
+    {
+      "algorithm": "AES-128-GCM",
+      "encrypt_mbps": 3752.96,
+      "decrypt_mbps": 3676.63,
+      "records_per_second": 715497,
+      "record_bytes": 98,
+      "overhead_bytes": 28,
+      "cpu_ratio": 0.0,
+      "python_peak_kib": 1363,
+      "authenticated": true
+    },
+    {
+      "algorithm": "AES-256-GCM",
+      "encrypt_mbps": 4142.93,
+      "decrypt_mbps": 4053.25,
+      "records_per_second": 897360,
+      "record_bytes": 98,
+      "overhead_bytes": 28,
+      "cpu_ratio": 0.0,
+      "python_peak_kib": 1363,
+      "authenticated": true
+    },
+    {
+      "algorithm": "ChaCha20-Poly1305",
+      "encrypt_mbps": 2046.4,
+      "decrypt_mbps": 1952.29,
+      "records_per_second": 741928,
+      "record_bytes": 98,
+      "overhead_bytes": 28,
+      "cpu_ratio": 0.0,
+      "python_peak_kib": 1363,
+      "authenticated": true
+    },
+    {
+      "algorithm": "AES-256-CTR",
+      "encrypt_mbps": 3518.71,
+      "decrypt_mbps": 3586.1,
+      "records_per_second": 86812,
+      "record_bytes": 86,
+      "overhead_bytes": 16,
+      "cpu_ratio": 0.0,
+      "python_peak_kib": 1246,
+      "authenticated": false
+    },
+    {
+      "algorithm": "AES-256-CBC",
+      "encrypt_mbps": 1175.67,
+      "decrypt_mbps": 3188.13,
+      "records_per_second": 81786,
+      "record_bytes": 96,
+      "overhead_bytes": 26,
+      "cpu_ratio": 0.0,
+      "python_peak_kib": 1343,
+      "authenticated": false
+    }
+  ],
+  "operations": [
+    {
+      "algorithm": "SHA-256 (1 MiB)",
+      "latency_us": 525.9
+    },
+    {
+      "algorithm": "HMAC-SHA256 (1 MiB)",
+      "latency_us": 532.64
+    },
+    {
+      "algorithm": "HKDF-SHA256",
+      "latency_us": 5.14
+    },
+    {
+      "algorithm": "X25519 agreement",
+      "latency_us": 27.61
+    },
+    {
+      "algorithm": "Argon2id (64 MiB, t=3)",
+      "latency_us": 128858.5
+    }
+  ],
+  "environment": {
+    "python": "3.14.6",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "logical_cpus": 12,
+    "bulk_mib": 1,
+    "chunk_bytes": 1048576,
+    "record_bytes": 70,
+    "repetitions": 3,
+    "memory_metric": "Peak Python-traced allocations for 10,000 retained ciphertexts; not process RSS."
+  },
+  "note": "Local measurements include random nonce generation. CTR and CBC are comparison baselines without authentication; never used for stored medical records."
+}

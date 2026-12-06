@@ -1,0 +1,85 @@
+{
+  "seed": 42,
+  "records": 1000,
+  "integrity": [
+    {
+      "test": "Ciphertext modification",
+      "passed": true,
+      "detail": "Rejected before plaintext release"
+    },
+    {
+      "test": "Wrong patient / AAD",
+      "passed": true,
+      "detail": "Rejected before plaintext release"
+    },
+    {
+      "test": "Nonce modification",
+      "passed": true,
+      "detail": "Rejected before plaintext release"
+    },
+    {
+      "test": "Replay protection",
+      "passed": true,
+      "detail": "AEAD accepts a valid replay. The record API separately enforces unique submission IDs."
+    }
+  ],
+  "frequency": [
+    {
+      "label": "zipf",
+      "recovered_percent": 54.1,
+      "blind_guess_percent": 24.3
+    },
+    {
+      "label": "uniform",
+      "recovered_percent": 3.1,
+      "blind_guess_percent": 2.1
+    }
+  ],
+  "nonce": [
+    {
+      "bits": 16,
+      "draws": 5000,
+      "collisions": 169,
+      "expected_probability": 1.0
+    },
+    {
+      "bits": 24,
+      "draws": 5000,
+      "collisions": 0,
+      "expected_probability": 0.525223
+    },
+    {
+      "bits": 32,
+      "draws": 5000,
+      "collisions": 0,
+      "expected_probability": 0.002906
+    }
+  ],
+  "privacy": [
+    {
+      "epsilon": 0.1,
+      "mean_absolute_error": 10.001,
+      "theory": 10.0,
+      "rmse": 14.171
+    },
+    {
+      "epsilon": 0.5,
+      "mean_absolute_error": 2.002,
+      "theory": 2.0,
+      "rmse": 2.832
+    },
+    {
+      "epsilon": 1,
+      "mean_absolute_error": 0.996,
+      "theory": 1.0,
+      "rmse": 1.405
+    },
+    {
+      "epsilon": 2,
+      "mean_absolute_error": 0.499,
+      "theory": 0.5,
+      "rmse": 0.705
+    }
+  ],
+  "note": "Seeded synthetic attack simulations. Toy 16/24/32-bit nonces illustrate the birthday effect; production uses 96-bit nonces and a fresh per-record key. Attack percentages are not real-world risk estimates."
+}

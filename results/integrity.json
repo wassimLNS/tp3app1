@@ -1,0 +1,9 @@
+{
+  "records": 10000,
+  "root": "5ae52674625cb7776dec1db9a4709ad870660c62727fbe2386fbeba979ca450c",
+  "deletion_detected": true,
+  "replacement_detected": true,
+  "reordering_detected": true,
+  "forged_manifest_rejected": true,
+  "scope": "Synthetic dataset manifest demonstration. The clinical database audit log is not a signed append-only ledger."
+}

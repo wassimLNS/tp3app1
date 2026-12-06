@@ -13,7 +13,9 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-Open **http://127.0.0.1:5000**. No Node build, cloud account, external assets, or API credentials are required. `start.ps1` also starts the app. Python 3.11 or newer is recommended; verified here on Python 3.14. SQLite and the local KMS root are created on first launch under the ignored `instance/` directory. Keep both when restarting.
+Open **http://127.0.0.1:5000**. No Node build, cloud account, external assets, or API credentials are required. `start.ps1` also starts the app. Python 3.11 or newer is recommended; verified here on Python 3.14. SQLite and the local KMS root are created on first launch under the local `instance/` directory. Keep both when restarting.
+
+**Work snapshot in `wassimLNS/tp3app1`:** this public repository includes generated results, synthetic Parquet files, temporary research artifacts, the PDF extraction library and accessible Python caches, as requested. There is no `.gitignore`. Automatic publication review rejected uploading the local KMS root key and the encrypted database together; those two files remain local and are not committed. The unreadable pytest cache is also omitted. A fresh clone generates its own demo database and private development key on first launch. Without a gitignore, inspect the staged file list before subsequent commits.
 
 ## Try the workflows
 

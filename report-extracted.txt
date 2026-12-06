@@ -1,0 +1,1670 @@
+
+--- PAGE 1 ---
+République Algérienne Démocratique et Populaire
+Ministère de l’Enseignement Supérieur et de la Recherche Scientifique
+Université des Sciences et de la Technologie Houari Boumediene (USTHB)
+University of Science and Technology Houari Boumediene, Algiers
+Faculty of Computer Science
+Module: SSAD
+Securing Big Data with Encryption
+Study, simulation and evaluation of encryption algorithms
+Application to the CryptHealth secure medical data platform
+Group: Group B
+Prepared by: SAADI Soufiane
+SADOUDI Raouf
+REFSI Meriem
+CHAABANE Aymen
+LOUNES Wassim
+MEKNES Sarah
+Supervisor: Dr. Nacer
+Academic year: 2026–2027
+November 2026
+
+--- PAGE 2 ---
+Abstract
+Medical data is both massive and highly sensitive, so it must be protected at the scale of Big Data
+without making processing impractical. This report studies how. We first present the nature of Big
+Data and its tools (HDFS, Parquet, Spark, Kafka) and the security problems they raise (Chapter 1).
+We build a synthetic data simulator and a local simulation of distributed processing (Chapter 2),
+then survey the cryptographic techniques usable in Big Data: authenticated symmetric encryption,
+asymmetric key exchange, hashing and key derivation, computing on protected data and privacy
+techniques (Chapter 3). An evaluation platform measures the speed, memory, ciphertext expansion
+and scalability of these algorithms and derives a cost model (Chapter 4). Finally a security analysis
+defines a six-adversary threat model and examines nonce collisions, integrity and active attacks,
+key compromise, leakage of deterministic tokens and re-identification risks (Chapter 5). The main
+findings are that authenticated encryption with AES-GCM on large blocks is the best general choice,
+that the encryption granularity matters as much as the algorithm, and that weaknesses come mostly
+from usage (nonces, keys, leaked frequencies) rather than from the algorithms.
+1
+
+--- PAGE 3 ---
+Contents
+Abstract 1
+Introduction 4
+1 Understanding Big Data 5
+1.1 Definition and description of Big Data . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+1.2 The Vs: Volume, Velocity, Variety, Veracity, Value . . . . . . . . . . . . . . . . . . . 5
+1.3 The Big Data ecosystem . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 5
+1.4 Scalability concepts . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 6
+1.5 Security and privacy challenges specific to Big Data . . . . . . . . . . . . . . . . . . 6
+2 Big Data Simulation 9
+2.1 Why simulate and what is simulated . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+2.2 Generating synthetic records . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 9
+2.3 Controlling the volume and the distribution of values . . . . . . . . . . . . . . . . . . 9
+2.4 Simulating distributed processing on one machine . . . . . . . . . . . . . . . . . . . . 10
+2.5 Validity and limits of the simulation . . . . . . . . . . . . . . . . . . . . . . . . . . . 11
+3 Encryption Algorithms in Big Data 12
+3.1 Classification of cryptographic techniques used in Big Data . . . . . . . . . . . . . . 12
+3.2 Symmetric encryption . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 12
+3.3 Asymmetric cryptography and key exchange . . . . . . . . . . . . . . . . . . . . . . . 13
+3.4 Hashing, message authentication and key derivation . . . . . . . . . . . . . . . . . . 13
+3.5 Computing on protected data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 14
+3.6 Privacy techniques for published statistics . . . . . . . . . . . . . . . . . . . . . . . . 14
+3.7 How Big Data platforms apply them . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+3.8 Key management in Big Data . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 15
+3.9 Comparison of the algorithms . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 17
+4 Evaluation Platform for the Algorithms 19
+4.1 Goals and design of the platform . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+4.2 Metrics . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+4.3 Experimental setup . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 19
+4.4 Results . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 20
+4.5 Estimation model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 23
+4.6 Discussion and choice of algorithms . . . . . . . . . . . . . . . . . . . . . . . . . . . . 24
+5 Security Analysis 25
+5.1 System Under Analysis . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+5.2 Threat Model . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+5.3 Nonce Collision . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 25
+2
+
+--- PAGE 4 ---
+5.4 Integrity and Active Attacks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+5.5 Key Compromise . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 27
+5.6 Deterministic-Token Leakage . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 28
+5.7 Re-identification and Statistical Privacy . . . . . . . . . . . . . . . . . . . . . . . . . 29
+5.8 Residual Risks . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 30
+5.9 Conclusion . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 31
+General Conclusion 32
+A Reproducing the experiments 33
+References 34
+3
+
+--- PAGE 5 ---
+Introduction
+Hospitals, laboratories and connected devices produce health data continuously and in huge quantities.
+Such data must be analysed to improve care, but it describes people’s most private characteristics:
+a leak is irreversible, and laws such as the GDPR and HIPAA require strong protection. Classical
+security tools were designed for databases that fit on one server. Big Data platforms spread data over
+many machines and process it in parallel, which creates new risks and makes the cost of cryptography
+a real design constraint: encrypting every record of a billion-record dataset is not free.
+The goal of this work is to answer three questions. Which cryptographic techniques can protect Big
+Data? What do they cost at scale? What can still go wrong when they are used correctly? Since
+real patient data cannot be used, we proceed experimentally on synthetic data. The report follows
+five steps. Chapter 1 defines Big Data, its ecosystem and its security challenges. Chapter 2 builds
+a data simulator and simulates distributed processing on a single machine. Chapter 3 reviews the
+encryption algorithms and privacy techniques, and how Big Data platforms apply them. Chapter 4
+describes an evaluation platform and gives measurements, a cost model and the choice of algorithms.
+Chapter 5 analyses the remaining security risks. All figures given in Chapters 2, 4 and 5 were
+measured with the programs delivered with this report (Appendix A), so that every result can be
+reproduced.
+4
+
+--- PAGE 6 ---
+Chapter 1. Understanding Big Data
+Context. Our project, CryptHealth, protects medical records. Before choosing encryption algorithms
+(Chapter 3), we need to know what “Big Data” is, which tools handle it, and why it makes security
+harder than in a classical database.
+1.1 Definition and description of Big Data
+Big Data refers to datasets so large, fast-growing or heterogeneous that traditional tools (a single
+relational database on a single server) can no longer store, process or analyse them in reasonable
+time or at reasonable cost. The term is not tied to a fixed size: it describes the point where the data
+outgrows one machine and requires distributed technology. The characteristics were first framed as
+the “3 Vs” (volume, velocity, variety) [1] and later extended (Section 1.2).
+Big Data comes in three forms. Structured data fits rows and columns (patient tables, billing).
+Semi-structured data has a flexible schema (JSON, XML, logs, HL7/FHIR messages). Unstructured
+data has no schema (medical images, free-text reports, audio). In healthcare, the sources are
+electronic health records, medical imaging, connected sensors and wearables, laboratory systems and
+insurance claims, all of which grow continuously. These data are also sensitive personal data: a leak
+harms patients directly, and regulations such as the GDPR and HIPAA impose strict protection
+duties.
+1.2 The Vs: Volume, Velocity, Variety, Veracity, Value
+Five properties, the “5 Vs”, are used to characterise a Big Data problem (Figure 1.1).
+Big
+Data
+Volume
+amount of data
+TB → PB: mil-
+lions of records
+Velocity
+speed of arrival
+streams from sen-
+sors, real time Variety
+many formats
+tables, JSON,
+images, text
+Veracity
+quality and trust
+errors, miss-
+ing values, bias
+Value
+useful insight
+diagnosis, re-
+search, statistics
+Figure 1.1: The five Vs of Big Data, with a healthcare illustration of each.
+• Volume: the quantity of data, from terabytes to petabytes. It forces storage to be spread over
+many machines. In this project we will simulate 104, 106 and 107 records (Chapter 2).
+• Velocity: the rate at which data is produced and must be processed (batch versus real-time).
+Encryption must keep up with the incoming flow.
+• Variety: the diversity of formats and sources. A single patient file may combine a table, an
+image and a text note, so one protection method does not fit all.
+• Veracity: the reliability of the data (noise, duplicates, inconsistencies). Poor-quality data
+produces misleading analyses.
+• Value: the benefit that can be extracted. Without value, collecting and securing huge data
+volumes is not worth the cost.
+1.3 The Big Data ecosystem
+No single tool does everything. The ecosystem is a chain of specialised components (Figure 1.2);
+Table 1.1 summarises each one.
+5
+
+--- PAGE 7 ---
+Table 1.1: Main components of the Big Data ecosystem.
+Component Role Key ideas
+HDFS Distributed file
+system
+Files are cut into large blocks (128 MB by default) spread over DataN-
+odes and replicated (3 copies by default); a NameNode keeps the
+metadata [3].
+Parquet Columnar file
+format
+Data is stored column by column, in row groups, with compression
+and encoding. Reading only the needed columns saves I/O; it also
+supports encryption per column [4].
+Spark Batch and parallel
+processing
+Data is split into partitions processed in parallel by executors; in-
+memory computation and a DAG of tasks make it faster than classical
+MapReduce [2, 5].
+Kafka Streaming platform A distributed, replicated log: producers write to topics divided into
+partitions, consumers read them independently, which handles contin-
+uous high-rate flows [6].
+MapReduce is the model behind this parallelism: a map step processes each chunk independently,
+a shuffle regroups intermediate results by key, and a reduce step aggregates them. Spark keeps this
+idea but works largely in memory. Together, these tools follow one principle: move the computation
+to the data rather than moving huge datasets across the network.
+Sources
+EHR, sensors,
+imaging, logs
+Kafka
+streaming
+ingestion
+HDFS + Parquet
+distributed storage,
+columnar files
+Spark
+batch and parallel
+processing
+Results
+statistics,
+dashboards, ML
+produce ingest store compute consume
+Security layer: TLS in transit · encryption at rest · key management (KMS)
+Figure 1.2: Simplified Big Data pipeline and the security layer that must cover every stage.
+1.4 Scalability concepts
+Vertical scaling (scale up) adds CPU, RAM or disk to one machine. It is simple but limited by
+hardware and cost, and the machine remains a single point of failure. Horizontal scaling (scale
+out) adds more ordinary machines and splits the work among them; this is the approach of Big Data
+systems, and it also gives fault tolerance through replication.
+Data partitioning makes horizontal scaling possible. A dataset is divided into partitions, each stored
+and processed on a different node. Typical strategies are hash partitioning, node(k) = h(k) mod N,
+which balances load, and range partitioning (e.g. by date), which suits ordered queries. Poor
+partitioning creates skew, where one node receives much more data than the others and slows the
+whole job.
+Distributed processing runs one task on all partitions in parallel and then combines the partial
+results. Its cost is communication: the shuffle moves data between nodes. Speed-up is therefore not
+unlimited. By Amdahl’s law, if a fraction p of a job can be parallelised, the speed-up on N nodes is
+S(N) = 1 (1 −p) + p/N,
+so the sequential part limits the gain (Figure 1.3b).
+1.5 Security and privacy challenges specific to Big Data
+Protecting a small database is a solved problem; protecting Big Data is harder because the same
+properties that make it powerful create new risks. Data passes through several states (Figure 1.4),
+and each one must be protected.
+6
+
+--- PAGE 8 ---
+(a) Vertical: scale up
+1 server bigger server
+hardware limit
+Horizontal: scale out
+dataset
+Node 0 : P0
+Node 1 : P1
+Node 2 : P2
+h(id) mod 3
+10 20 30
+0
+10
+20
+30
+Number of nodes N
+Speed-up S(N )
+(b) Amdahl’s law
+ideal
+p = 0.99
+p = 0.95
+p = 0.90
+Figure 1.3: (a) Scale up versus scale out with hash partitioning; (b) theoretical speed-up for different parallel
+fractions p (computed from the formula, not measured).
+In transit
+between nodes, Kafka
+At rest
+HDFS, Parquet files
+In use
+Spark memory, queries
+Published
+statistics, exports
+TLS, authenti-
+cated channels
+encryption (AES),
+key hierarchy
+most exposed: data
+is usually decrypted
+anonymisation, dif-
+ferential privacy
+Figure 1.4: Data states in a Big Data platform and the protection each needs.
+1. Scale. Every record must be protected, so encryption cost multiplies by the number of records.
+Even a small overhead matters: with AES-GCM, a 12-byte nonce and a 16-byte tag add 28 bytes
+per record, i.e. about 280 MB for 107 records. Throughput (MB/s) becomes a selection criterion,
+which Chapter 4 measures.
+2. Distribution. Data is replicated and scattered over many nodes and networks, so there are many
+more places to attack: a stolen disk or backup, a misconfigured node, a curious administrator.
+Transfers between nodes (shuffle, replication) must be encrypted, and parallel encryption must
+remain correct (no nonce reuse across partitions).
+3. Key management. Using one key for everything is dangerous, and one key per record is
+unmanageable. Platforms use a key hierarchy: data keys are protected by master keys held in a
+key management service, with rotation and revocation (envelope encryption, Chapter 3.8).
+4. Computing on protected data. Encrypted data cannot be filtered, sorted or aggregated by
+ordinary tools. Either the data is decrypted in memory (fast, but exposed), or special techniques
+are used: deterministic or searchable encryption, order-preserving encryption, homomorphic
+encryption (secure but slow), as described in Chapter 3.5.
+5. Privacy of published results. Even without raw records, statistics can re-identify people when
+combined with outside information. Techniques such as masking, tokenization, k-anonymity and
+differential privacy limit this risk (Chapters 3.6 and 5.7).
+Table 1.2: Summary: Big Data challenges and where this report addresses them.
+Challenge Consequence Response (chapter)
+Scale Cost and ciphertext size grow with
+every record
+Fast algorithms, measured
+throughput (Ch. 4)
+Distribution More nodes, links and copies to
+attack
+TLS, per-file encryption, threat
+model (Ch. 3.7, 5.2)
+Key management Many keys; a leaked key exposes
+data
+Key hierarchy, rotation, envelope
+encryption (Ch. 3.8, 5.5)
+Computing on protected data Plaintext exposed in memory, or
+slow computation
+Searchable and homomorphic
+techniques (Ch. 3.5)
+Privacy of results Re-identification from statistics Differential privacy, k-anonymity
+(Ch. 3.6, 5.7)
+7
+
+--- PAGE 9 ---
+Conclusion. Big Data is defined by the 5 Vs and handled by distributed tools (HDFS, Parquet,
+Spark, Kafka) that scale horizontally through partitioning. These same mechanisms make security
+more demanding: protection must be fast, work on distributed nodes, rely on sound key management,
+and still allow useful computation. This motivates the simulation of Chapter 2 and the study of
+encryption algorithms in Chapter 3.
+8
+
+--- PAGE 10 ---
+Chapter 2. Big Data Simulation
+Chapter 1 showed that the difficulty of securing Big Data comes from its scale and its distribution.
+To measure the cost of encryption at that scale we need data. Real patient records cannot be used
+(legal and ethical constraints), so this chapter builds a synthetic dataset and a way to process it in a
+distributed fashion on a single computer. Everything described here is implemented in a Python
+program (simulate.py, spark_local.py) delivered with the report, and every figure given below
+was measured by running it.
+2.1 Why simulate and what is simulated
+We simulate for four reasons. Privacy: real health records are protected by law, and a test platform
+must never expose them. Control: we choose the number of records and the statistical distribution
+of the values, which is impossible with a fixed real dataset. Reproducibility: a fixed random seed
+gives exactly the same data on every run, so the team can repeat each experiment. Isolation: for
+an authenticated cipher, the cost depends on the length of the data, not on its meaning, so synthetic
+data of realistic size and structure is enough to compare algorithms.
+What we simulate is a stream of medical-style records, each made of five fields (Table 2.1). The
+record layout is deliberately simple: it contains one identifier, one low-cardinality categorical field
+(useful for grouping, searching and for the frequency attacks of Chapter 5), one time field, one
+numeric measurement and one free-text field.
+Table 2.1: Schema of a synthetic record.
+Field Type How it is generated Example
+identifier integer (64 bit) sequential counter, unique per record 4711
+category code string one of 100 ICD-10-like codes (letter + 2
+digits)
+E11
+timestamp date-time (s) uniform random second in the year 2024 2024-03-05T10:22:41
+value decimal lab-like measurement, one decimal 182.0
+text string one of 200 short notes (20 openings × 10
+findings)
+Patient stable,
+elevated glucose.
+Parameters
+volume N , seed,
+distributions
+Generator
+NumPy, chunks
+of 106 records
+Records
+id, code, time,
+value, text
+Outputs
+Parquet files and
+byte strings
+Consumers
+Spark (Ch. 2.4),
+ciphers (Ch. 4)
+Figure 2.1: Data simulation pipeline.
+2.2 Generating synthetic records
+The generator uses NumPy’s seeded random generator and produces the fields in vectorised chunks
+of 106 records, which keeps memory low and speed high (Figure 2.1). The identifier is a counter, so it
+is unique. The category code, the timestamp, the value and the text are drawn independently. Two
+output forms are produced from the same arrays: (i) a Parquet file (columnar, Snappy-compressed,
+written with PyArrow), which is what Spark and the Parquet encryption of Chapter 3.7 consume,
+and (ii) a list of byte strings of the form id|code|time|value|text, which is what the ciphers of
+Chapter 4 encrypt record by record. A serialised record is on average 70 bytes long.
+2.3 Controlling the volume and the distribution of values
+Volume. We generate three sizes: 104, 106 and 107 records, which cover three orders of magnitude
+(small test, medium, large for one machine). Table 2.2 gives the measured sizes. The Parquet file is
+about 4.7 times smaller than the raw text because the code and text fields have few distinct values
+and are dictionary-encoded; real medical data would compress less. Generating and writing 107
+9
+
+--- PAGE 11 ---
+records took under 3 seconds.
+Table 2.2: Simulated volumes (measured).
+Records Raw size (MB) Parquet size (MB) Generate + write (s)
+104 0.69 0.19 0.22
+106 69.74 14.75 0.34
+107 697.40 147.52 2.79
+Distribution of the category code. Two options are available (Figure 2.2). With a uniform
+distribution every code is equally likely (about 1% each). With a Zipf distribution (exponent s = 1.1)
+a few codes are very frequent, as in real medicine where a few diagnoses dominate: the most frequent
+code covers 23.4% of the records and the ten most frequent cover 62.6%. This choice is important
+for security, because skewed values are easier to attack when they are encrypted deterministically
+(Chapter 5.6).
+Distribution of the value. Three shapes are available (Figure 2.3): log-normal (right-skewed, like
+glucose; median 100, mean 103.1, standard deviation 26.2), normal (mean 100.0, standard deviation
+20.0) and uniform on [40, 240]. The distribution does not change the cost of encryption, but it
+changes the error of the differential-privacy mechanism and the compressibility of the data.
+5 10 15 20
+0
+10
+20
+Code rank (1 = most frequent)
+Share of records (%)
+Zipf (s = 1.1)
+uniform
+Figure 2.2: Category-code frequencies (top 20 ranks,
+106 records).
+0 50 100 150 200 250 300
+0
+5
+10
+15
+20
+Value
+Share of records (%)
+log-normal
+normal
+uniform
+Figure 2.3: Value distributions (bins of width 10,
+2 × 105 records).
+2.4 Simulating distributed processing on one machine
+A real cluster is not available, so distribution is simulated with Apache Spark in local mode
+(local[2]): the driver and the executors run as threads of one process on the 2 cores of our machine.
+This is faithful for the logic of distributed processing (data split into partitions, one task per partition,
+results merged) but not for the network. A partition is the unit of parallelism: Spark runs one task
+per partition, and at most as many tasks at once as there are cores.
+To obtain real partitioning without any shuffle, each dataset is cut into p part-files and Spark reads
+one file per partition (we checked that the number of partitions equals p). The test job groups the
+records by category code and computes the count and the mean value, which is a typical analytic
+query. Each measurement is the median of three runs after start-up.
+Figure 2.4 shows what the simulation reveals. For 107 records, the job takes 0.88 s with one partition
+(one task, one core), 0.68 s with two and 0.65 s with four partitions, then slowly gets worse (0.83 s
+with 32 partitions) because the cost of scheduling many small tasks grows while only two cores are
+available. Running the same job with a single core (local[1], 8 partitions) takes 0.98 s against
+0.68 s with two cores, a speed-up of 1.4×, below the ideal 2 because part of the work (job start-up,
+final merge) is sequential, which is exactly the limit of Amdahl’s law seen in Chapter 1.4. For 106
+records the job lasts about half a second whatever p, which is mostly fixed Spark overhead: small
+data does not benefit from distribution.
+10
+
+--- PAGE 12 ---
+1 2 4 8 16 32
+0
+0.5
+1
+Number of partitions p
+Job time (s)
+106 records
+107 records
+Figure 2.4: Spark local mode (2 cores): time of the group-by job versus the number of partitions.
+2.5 Validity and limits of the simulation
+What is valid. The cost of authenticated encryption, hashing and key derivation depends on the
+amount of data and the algorithm, not on the meaning of the data, so the speeds measured in
+Chapter 4 transfer to real records of the same length. The mechanisms of the attacks of Chapter 5
+(frequency analysis, brute force, re-identification) are also shown correctly on synthetic data.
+What is not valid. (i) The fields are independent and the text has only 200 variants, so the Parquet
+compression ratio is too optimistic and real data would be larger on disk. (ii) Re-identification
+percentages depend on the synthetic population and must not be read as real-world risks. (iii) There
+is one machine with 2 virtual cores and no network, no failures, no data locality and no replication, so
+cluster-level speed-ups cannot be deduced; the Spark numbers are a model of partitioning behaviour,
+not a performance forecast. (iv) Times come from a shared cloud virtual machine and vary by
+roughly 10 to 25% between repeated runs (we observed this); we therefore use medians and compare
+algorithms measured in the same conditions. All programs use fixed seeds, so the team can re-run
+them on its own hardware and replace our numbers with its own.
+11
+
+--- PAGE 13 ---
+Chapter 3. Encryption Algorithms in Big Data
+This chapter is the core of the report. It presents the cryptographic techniques that can protect
+Big Data, explains how each works and what it protects, shows how real Big Data platforms use
+them, and ends with a comparison table. Measured speeds quoted here come from the experiments
+of Chapter 4.
+3.1 Classification of cryptographic techniques used in Big Data
+Cryptographic techniques are classified here by the problem they solve (Figure 3.1). Classical
+encryption protects data that is stored or transferred, but Big Data adds two more needs: computing
+on data that stays protected, and protecting statistics that are published.
+Cryptographic techniques for Big Data
+Symmetric
+encryption
+AES (CBC,
+CTR, GCM),
+ChaCha20-Poly1305
+bulk confidential-
+ity + integrity
+Asymmetric &
+key exchange
+RSA, ECDH, ECDSA
+key transport,
+agreement, signatures
+Hash, MAC, KDF
+SHA-2/3, HMAC,
+HKDF, PBKDF2,
+scrypt, Argon2
+integrity, key
+derivation
+Computing on
+protected data
+deterministic,
+blind index, OPE,
+Paillier, CKKS, FPE
+queries with-
+out decrypting
+Privacy of outputs
+differential privacy,
+tokenization, mask-
+ing, k-anonymity
+safe statistics
+Figure 3.1: Classification of the techniques studied in this chapter.
+3.2 Symmetric encryption
+Symmetric encryption uses the same secret key to encrypt and decrypt and is the only family fast
+enough to protect bulk data. AES is a block cipher working on 128-bit blocks with 128-, 192- or
+256-bit keys; a mode of operation defines how it handles data longer than one block.
+CBC (Cipher Block Chaining) [7] XORs each plaintext block with the previous ciphertext block. It
+needs an unpredictable random IV and padding to a multiple of 16 bytes. Encryption is sequential
+(decryption can be parallel), and it provides no integrity: modified ciphertext is decrypted without
+warning, which has enabled padding-oracle attacks. CTR (Counter) turns AES into a stream cipher:
+it encrypts successive counter values and XORs the result with the data. Encryption and decryption
+are fully parallel and no padding is needed, but the counter block must never repeat under one key,
+and there is no integrity either (an attacker can flip chosen bits).
+GCM (Galois/Counter Mode) [8] is CTR plus an authentication function (GHASH) that produces
+a 128-bit tag. It is an authenticated encryption with associated data (AEAD) mode:
+decryption fails if the ciphertext, the tag, the nonce or the associated data was altered. ChaCha20-
+Poly1305 [10] is the other widely used AEAD: a 256-bit stream cipher (ChaCha20) with the
+Poly1305 authenticator. It uses only additions, rotations and XORs, so it is fast and safe on
+processors without AES hardware instructions.
+key (256 bit)
+nonce (96 bit)
+plaintext
+associated data
+AEAD
+encrypt
+ciphertext
+tag (128 bit)
+Stored record
+nonce ciphertext tag
+12 B |P | bytes 16 B
+Figure 3.2: Interface of an AEAD cipher (AES-GCM, ChaCha20-Poly1305) and layout of one protected
+record. The nonce and the tag add 28 bytes per record.
+Properties of authenticated encryption. (i) The nonce (number used once) must be unique for
+every encryption under the same key; its reuse destroys confidentiality and, for GCM, authenticity
+(Chapter 5.3). (ii) The tag guarantees integrity and authenticity: the reader detects any modification
+12
+
+--- PAGE 14 ---
+before using the data. (iii) The associated data is authenticated but not encrypted; binding the
+record identifier and the column name to it prevents an attacker from moving a valid ciphertext to
+another record or field. Table 3.1 summarises the modes.
+Table 3.1: Comparison of symmetric modes (overhead computed for our 70-byte records).
+Mode Integrity Parallel
+enc.
+Parallel
+dec.
+Padding IV / nonce re-
+quirement
+Overhead
+AES-CBC no no yes yes unpredictable ran-
+dom IV
+≈25 B
+AES-CTR no yes yes no unique per key, never
+reused
+16 B
+AES-GCM yes yes yes no unique 96-bit nonce 28 B
+ChaCha20-Poly1305 yes yes yes no unique 96-bit nonce 28 B
+3.3 Asymmetric cryptography and key exchange
+Asymmetric cryptography uses a key pair: a public key and a private key. It is orders of magnitude
+slower than symmetric encryption per byte processed (Chapter 4), so it is never used on bulk data;
+it solves the key distribution problem.
+RSA relies on the difficulty of factoring a large number. With the OAEP padding it can encrypt a
+small secret, typically a symmetric key (at most 190 bytes for a 2048-bit key with SHA-256), and
+with PSS padding it signs data. A 2048-bit key gives about 112 bits of security and a 3072-bit key
+about 128 bits [11]. Elliptic curves reach the same security with much smaller keys (256 bits for
+128-bit security). ECDH (Elliptic Curve Diffie-Hellman, e.g. on P-256 or Curve25519) lets two
+parties compute a shared secret over an open channel; that secret is then passed through a key
+derivation function to obtain a symmetric key. Using fresh (ephemeral) key pairs gives forward
+secrecy: the recording of a past session cannot be decrypted after a long-term key leaks, which is
+why TLS 1.3 requires it. ECDSA produces a digital signature that proves who produced a message
+(for example a node signing an audit log).
+In practice the two families are combined in hybrid encryption: an asymmetric step establishes or
+wraps a fresh symmetric key and AES-GCM encrypts the data. This is the pattern of TLS and of
+the key wrapping in Chapter 3.8. One long-term point: Shor’s algorithm would break RSA and
+elliptic curves on a large quantum computer, whereas Grover’s algorithm only halves the effective
+key length of AES (AES-256 keeps about 128 bits); NIST has therefore standardised post-quantum
+schemes (ML-KEM, FIPS 203) [12], which matters for data that must stay confidential for decades,
+such as medical records.
+3.4 Hashing, message authentication and key derivation
+A hash function maps data of any length to a fixed-size digest and is one-way and collision-resistant.
+We consider SHA-2 (SHA-256, SHA-512) and SHA-3 (a different, sponge-based design, standardised
+in FIPS 202 [13]). A hash alone proves nothing about who produced the data; adding a secret key
+gives a MAC. HMAC [14] builds a MAC from a hash and is also used as a pseudo-random function.
+Key derivation functions (KDF) produce keys from other secrets and fall into two categories.
+Fast KDFs for high-entropy inputs: HKDF [15] (extract, then expand with HMAC) derives many
+independent keys from one master key and a context string, which is ideal for deriving a key per file
+or per column on demand. Slow KDFs for low-entropy inputs such as passwords or passphrases:
+they are deliberately expensive to slow down guessing. PBKDF2 [16] repeats HMAC many times
+(compute-hard only); scrypt [17] also needs a large memory; Argon2 [18] (winner of the Password
+Hashing Competition) is memory-hard and tunable in time, memory and parallelism, and its Argon2id
+variant is the current recommendation [19]. Fast hashes must never be used for passwords, since an
+attacker can test millions of candidates per second even in simple Python, and far more on graphics
+processors (Chapter 5.6).
+13
+
+--- PAGE 15 ---
+3.5 Computing on protected data
+Ordinary encryption makes data unusable: a database cannot filter, join or sum randomised
+ciphertexts. Several techniques accept a controlled loss of secrecy or of speed to allow some
+computation. Table 3.2 summarises the trade-off.
+Table 3.2: Techniques for computing on protected data.
+Technique What it allows What it leaks Remark
+Deterministic encryption (AES-SIV) equality, joins, group
+by
+equal plaintexts,
+hence frequencies
+nonce-misuse
+resistant
+AEAD [20]
+Blind index (HMAC) equality search on a
+field
+equality and
+frequencies of the
+index
+stored next to
+a randomised
+ciphertext;
+truncation cre-
+ates collisions
+Order-preserving (OPE) range queries, sorting order and
+approximate values
+practical at-
+tacks on medi-
+cal data [23]
+Paillier sum of values,
+product by a constant
+nothing (semantically
+secure)
+additive homo-
+morphism [21]
+CKKS approximate sums
+and products on
+vectors
+nothing (semantically
+secure)
+approximate
+arithmetic
+on real num-
+bers [22]
+Format-preserving (FF1) keeps format and
+length
+equality if no tweak NIST SP 800-
+38G [9]
+Deterministic and searchable encryption. A deterministic cipher always encrypts the same
+value to the same ciphertext, so the server can group or join without the key. The price is that equality
+and frequency are visible, which Chapter 5.6 shows to be dangerous. A blind index separates the
+two roles: the field is encrypted with a randomised AEAD, and a keyed hash HMAC(kidx,v) of the
+value, with a key different from the encryption key, is stored beside it for equality search. Truncating
+the index to a few bits makes several different values share one index, which limits the leakage at
+the cost of extra false matches to filter after decryption.
+Order-preserving encryption keeps the order of plaintexts, so a database can sort and run range
+queries, but it reveals the ranking of every value and, with some knowledge of the distribution, the
+values themselves; published attacks on such property-preserving schemes recovered many values of
+encrypted hospital records [23]. It should be avoided for sensitive fields.
+Homomorphic encryption allows computing directly on ciphertexts. Paillier is partially homo-
+morphic: multiplying two ciphertexts yields the encryption of the sum of the plaintexts, and raising
+a ciphertext to a constant multiplies the plaintext. An untrusted server can thus add encrypted
+values (for example encrypted glucose readings) and only the key holder decrypts the total. CKKS
+is leveled homomorphic: it supports additions and multiplications on vectors of real numbers with a
+small approximation error, and packs thousands of values in one ciphertext (SIMD), which suits
+statistics and machine learning. Both are semantically secure, but their cost is high (Chapter 4.4).
+Format-preserving encryption (FF1) encrypts a value into a value of the same format, for
+instance a 10-digit number into another 10-digit number, which lets legacy systems keep their
+schemas.
+3.6 Privacy techniques for published statistics
+Encryption protects data, not the results computed from it. Even aggregated statistics can reveal
+individuals.
+14
+
+--- PAGE 16 ---
+Differential privacy (DP) [24] gives a mathematical guarantee: a randomised algorithm M is
+ε-differentially private if, for any two datasets D and D′ differing by one person and any set of
+outputs S,
+Pr[M(D) ∈S] ≤ eε Pr[M(D′) ∈S].
+The Laplace mechanism releases f(D)+Lap(∆f/ε), where the sensitivity ∆f is the largest change
+of f caused by one individual: ∆f = 1 for a count, and (b−a)/n for a mean of values clipped to
+[a,b]. A small ε means strong privacy and more noise (Figure 3.3). Every released answer consumes
+part of a privacy budget: by sequential composition, answering k queries with ε each costs kε in
+total, and the system must refuse queries once the budget is spent.
+−6 −4 −2 0 2 4 6
+0
+0.5
+1
+Noise value x
+Density
+ε = 0.5
+ε = 1
+ε = 2
+Figure 3.3: Laplace noise density (ε/2)e−ε|x| for a count query (∆f = 1): smaller ε spreads the noise.
+Tokenization replaces a sensitive value (such as a patient number) with a random surrogate; the
+mapping is kept in a protected vault, or the token is computed with a keyed function (vault-less).
+Masking hides part of a value (XXXX-XXXX-1234) for display or test environments, and is not
+reversible when applied irreversibly. k-anonymity [25] requires that every combination of quasi-
+identifiers (age, region, sex...) is shared by at least k records, obtained by generalising values
+(an exact age becomes an age band). It does not stop attacks when all k records share the same
+sensitive value, or when the attacker has extra knowledge. Table 3.3 compares the four techniques;
+the experiments of Chapter 5.7 quantify the effects.
+Table 3.3: Privacy techniques for published or shared data.
+Technique Reversible? Protects against Main weakness
+Differential privacy no (noise) re-identification from
+statistics, with a proof
+utility loss; finite budget
+Tokenization yes (vault or key) exposure of identifiers in
+analytics
+the vault/key becomes the
+target; deterministic tokens
+leak frequency
+Masking no (if irreversible) casual disclosure, test data weak against linkage
+k-anonymity no unique re-identification by
+quasi-identifiers
+homogeneity and
+background-knowledge attacks
+3.7 How Big Data platforms apply them
+Platforms do not ask applications to encrypt by hand; they integrate the algorithms above at each
+layer (Table 3.4).
+In HDFS, the data never leaves the client in clear text and DataNodes only see ciphertext (Figure 3.4).
+Parquet allows column-level protection: a file can encrypt only the diagnosis column while analysts
+read the others freely, and a column key can be granted to a limited group. We measured the cost of
+this mechanism in Chapter 4.4.
+3.8 Key management in Big Data
+Encryption only moves the problem to the keys: a stolen key is as bad as stolen data. Big Data needs
+many keys (per file, per column, per tenant), so platforms use a key hierarchy with envelope
+15
+
+--- PAGE 17 ---
+Table 3.4: Encryption mechanisms in the components of Chapter 1.
+Component Mechanism Algorithm and key handling
+HDFS Transparent
+encryption in
+encryption zones [26]
+AES-CTR with a per-file data key (DEK); the DEK is stored
+encrypted (EDEK) in the file metadata and wrapped by a zone
+key held in the Hadoop KMS
+Parquet Modular Encryption
+(PME) [27]
+AES-GCM for everything (AES_GCM_V1) or GCM for metadata
+and CTR for data pages (AES_GCM_CTR_V1); separate keys for the
+footer and for each sensitive column; envelope encryption with a
+KMS
+Hadoop KMS Key service stores zone keys, generates and decrypts EDEKs under access
+control and audit
+Kafka TLS between clients
+and brokers and
+between brokers
+TLS with ECDHE key exchange and AEAD records (e.g.
+AES-GCM), certificates for authentication; data at rest on brokers
+is not encrypted by Kafka itself (use disk or client-side encryption)
+Spark RPC encryption and
+SSL; encryption of
+local shuffle and spill
+files
+AES-based, keys created per application
+Client
+encrypts / decrypts
+with the DEK
+NameNode
+file metadata
+stores the EDEK
+Hadoop KMS
+zone key, access
+control, audit
+DataNodes
+ciphertext only
+1 get EDEK
+2 decrypt EDEK → DEK
+(if authorised)
+3 read / write blocks
+Figure 3.4: Principle of HDFS transparent encryption: the client obtains an encrypted data key (EDEK),
+has it decrypted by the KMS, and handles all clear text itself.
+16
+
+--- PAGE 18 ---
+encryption (Figure 3.5): data is encrypted with a data-encryption key (DEK); the DEK is itself
+encrypted (wrapped) with a key-encryption key (KEK), and the KEKs are protected by a root key
+kept in a KMS or hardware security module (HSM). Only wrapped keys are stored beside the data.
+Root key
+KMS / HSM
+KEK
+per zone or tenant
+DEK
+per file or column
+Data
+AES-GCM ciphertext
+wraps wraps encrypts
+never leaves the
+KMS; rarely rotated
+rotation = re-
+wrap the DEKs
+stored wrapped, beside
+the data; or derived
+rotation = re-
+encrypt (costly)
+Figure 3.5: Key hierarchy and envelope encryption.
+Derivation on demand. Instead of storing one DEK per file, the DEK can be derived: DEK =
+HKDF(KEK, file id∥column∥version). Nothing needs to be stored or synchronised, and the same
+file always yields the same key. Rotation. Replacing a KEK only requires re-wrapping the small
+DEKs, not re-encrypting terabytes (cost quantified in Chapter 5.5); replacing a DEK requires
+re-encrypting that file. Crypto-shredding. Destroying the key of a file or a patient makes the
+ciphertext unreadable even on backups, which is a practical way to honour erasure requests. Good
+practice also requires separation of duties (the people who administer storage must not control the
+KMS), access control and audit of every key use, and automatic expiry.
+3.9 Comparison of the algorithms
+Table 3.5 compares the techniques on the criteria requested for Big Data. Speeds are those measured
+in Chapter 4 on one core (bulk throughput for ciphers and hashes, operations per second for the
+others), so they are comparable with each other but depend on our machine.
+No single technique is best: AEAD encryption is the workhorse for stored data; asymmetric schemes
+and KDFs manage keys; deterministic, searchable and homomorphic techniques are reserved for
+the few fields or computations that need them; and differential privacy protects what is published.
+Chapter 4 measures these trade-offs and Chapter 5 tests their weaknesses.
+17
+
+--- PAGE 19 ---
+Table 3.5: Comparison of the techniques (speeds measured in this study, single core).
+Technique Security
+level
+Speed Auth. Parallel Ciphertext
+size
+Suitability for Big
+Data
+AES-256-GCM 256-bit key,
+128-bit tag
+7693MB/s yes yes +28 B per
+record
+Excellent: default
+choice
+ChaCha20-
+Poly1305
+256-bit key,
+128-bit tag
+2946MB/s yes yes +28 B Very good, best with-
+out AES hardware
+AES-256-CTR 256-bit key 4556MB/s no yes +16 B Good only if integrity
+is ensured elsewhere
+(HDFS)
+AES-256-CBC 256-bit key 906 enc.; 3647
+dec.MB/s
+no dec.
+only
++16 B and
+padding
+Poor: slower and
+unauthenticated
+RSA-2048 112 bits 3815 decrypt/s signature no (not
+bulk)
+256 B Key wrapping, com-
+patibility
+ECDH /
+ECDSA (P-256)
+128 bits 19358 ECDH/s;
+43525 sign/s
+signature no (not
+bulk)
+32–72 B Key exchange, signa-
+tures
+SHA-256 /
+HMAC
+128-bit
+collision
+resistance
+1897 /
+1714MB/s
+HMAC
+yes
+per
+chunk
+32 B digest Integrity, blind index,
+KDF
+HKDF /
+Argon2id
+depends on
+secret
+448000/s; 111ms — yes 32 B key Key derivation /
+passphrases
+AES-SIV
+(deterministic)
+256-bit key;
+leaks equality
+1.4M codes/s yes yes +16 B Equality joins and
+search only
+Blind index
+(HMAC)
+leaks equality 0.89M codes/s — yes 16 B
+(truncated)
+Equality search
+Order-
+preserving
+(OPE)
+leaks order not measured no yes about
+plaintext size
+Avoid for sensitive
+fields
+Paillier (2048
+bit)
+semantically
+secure
+76ms encrypt;
+18ms decrypt
+no yes 512 B per
+value
+A few encrypted sums
+CKKS (4096
+slots)
+semantically
+secure
+3.9ms encrypt;
+2.7ms multiply
+no yes 10× the data Targeted statistics,
+ML
+Format-
+preserving (FF1)
+deterministic not measured no yes same as
+plaintext
+Legacy formats, iden-
+tifiers
+Differential
+privacy
+formal ε
+guarantee
+negligible (noise) n/a n/a none Published statistics
+18
+
+--- PAGE 20 ---
+Chapter 4. Evaluation Platform for the Algorithms
+Chapter 3 described what each technique offers; this chapter measures what it costs. We built a
+small evaluation platform, ran every algorithm on the synthetic data of Chapter 2, and used the
+measurements to build a simple model that extrapolates the cost to larger volumes.
+4.1 Goals and design of the platform
+The platform has three goals: (i) compare the algorithms fairly, with the same data, the same
+library and the same machine; (ii) explain the results (what limits the speed of a given algorithm);
+(iii) predict the cost for volumes that cannot be run here. It is a Python program (bench.py)
+built around a uniform interface, so a new algorithm is added by writing one encrypt and one
+decrypt function (Figure 4.1). Ciphers come from the OpenSSL-based cryptography library; the
+homomorphic schemes come from python-paillier and TenSEAL (Microsoft SEAL); Parquet and
+Spark are used through PyArrow and PySpark.
+Data
+synthetic records
+(Chapter 2)
+Partitioner
+chunks, Spark
+partitions
+Algorithm
+encrypt() /
+decrypt()
+Harness
+timer, CPU time,
+memory, sizes
+Results
+JSON → tables
+and charts
+Figure 4.1: Architecture of the evaluation platform.
+4.2 Metrics
+Table 4.1 lists the metrics and how each is obtained. Every timing is the median of 3 to 5 repetitions,
+with a warm-up run, random keys and nonces taken from the operating system, and one process per
+algorithm for the memory measurement.
+Table 4.1: Evaluation metrics.
+Metric Definition Measurement
+Throughput (MB/s) bytes processed per second 64 MiB encrypted in 1 MiB chunks
+(bulk)
+Throughput (records/s) records processed per second each 70-byte record encrypted
+separately, 104 and 106 records
+Latency time of one operation (µs or ms) message-size sweep; public-key, KDF
+and homomorphic operations
+CPU and memory CPU time / elapsed time; extra peak
+memory
+process CPU time and peak resident
+memory of a child process
+Ciphertext expansion (|C|−|P|)/|P| measured on the produced ciphertexts
+Scalability time versus data size and number of
+partitions
+104 to 107 records; Spark local mode
+with 1 to 16 partitions
+4.3 Experimental setup
+Hardware and software. All measurements ran on one cloud virtual machine: Intel
+Xeon @2.10 GHz with hardware AES instructions, 2 virtual cores, 7 GB of memory, Python
+3.13, cryptography 50.0 (OpenSSL 4.0), PyArrow 26.0, PySpark 4.3 (local mode, Java 21),
+python-paillier 1.5 and TenSEAL 0.3.18. A different machine will give different absolute numbers;
+the ratios between algorithms are the reliable result.
+Data. The synthetic records of Chapter 2 (70 bytes on average), in volumes of 104, 106 and 107
+records.
+Algorithms tested. AES-128/256 in CBC, CTR and GCM; ChaCha20-Poly1305; RSA-2048/3072
+(OAEP, PSS); X25519 and P-256 (ECDH, ECDSA); SHA-256, SHA-512, SHA3-256, BLAKE2b,
+HMAC-SHA256; HKDF, PBKDF2, scrypt, Argon2id; AES-SIV (deterministic) and an HMAC
+19
+
+--- PAGE 21 ---
+blind index; Paillier (2048 bits); CKKS (polynomial degree 8192, 4096 slots); and Parquet Modular
+Encryption. Order-preserving and format-preserving encryption were not benchmarked (no standard
+library available in this environment), so they are discussed only qualitatively.
+4.4 Results
+Symmetric encryption: bulk and record level
+Figure 4.2 shows the bulk throughput. AES-GCM is the fastest (7693 MB/s for AES-256, 9734
+for AES-128), followed by AES-CTR and ChaCha20-Poly1305. AES-CBC encryption is the slowest
+(906 MB/s) because each block depends on the previous one and cannot be processed in parallel; its
+decryption is 4.0 times faster. On this processor AES is 2.6 times faster than ChaCha20 thanks to
+the AES hardware instructions; ChaCha20 would be relatively better on machines without them.
+AES-128 is about 27 to 42% faster than AES-256 because it has fewer rounds.
+GCM-128 GCM-256 ChaCha20 CTR-128 CTR-256 CBC-128 CBC-256
+0
+0.5
+1
+·104
+Throughput (MB/s)
+encryption
+decryption
+Figure 4.2: Bulk throughput of the symmetric ciphers (64 MiB in 1 MiB chunks, one core).
+When every record is encrypted separately, the picture changes (Table 4.2). AES-GCM still processes
+about one million records per second, ChaCha20 half as many, and CTR and CBC only about 0.2
+million. The reason is not the cipher itself: CTR and CBC need an extra cipher context and padding
+object for every record, whereas the GCM and ChaCha objects are created once. The table also
+gives the ciphertext expansion: GCM and ChaCha add 28 bytes (nonce and tag), i.e. +40% on
+a 70-byte record; CTR adds only 16 bytes; CBC adds an IV and padding. For short records this
+overhead is large, and it grows with the number of records (107 records → 280 MB more).
+Table 4.2: Record-level encryption of 106 records of about 70 bytes (one core).
+Algorithm Encrypt (rec/s) Decrypt (rec/s) Ciphertext (B) Expansion
+AES-128-GCM 1018692 1659452 98.7 +40%
+AES-256-GCM 958365 1709393 98.7 +40%
+ChaCha20-Poly1305 492643 677542 98.7 +40%
+AES-256-CTR 199702 233202 86.7 +23%
+AES-256-CBC 182500 197624 95.7 +35%
+Effect of the message size
+Figure 4.3 explains the gap between bulk and record-level speeds. Each call has a fixed cost (0.75 µs
+for AES-GCM, 1.69 µs for ChaCha20) that does not depend on the data; small messages are
+dominated by it, and the throughput only approaches its maximum (11.0 GB/s for AES-GCM)
+above about 64 KiB. A 70-byte record therefore achieves only about 93 MB/s, roughly 118 times less
+than a large block. In a real platform this is why encryption is applied to blocks or pages (HDFS
+blocks, Parquet pages) and not to each record.
+20
+
+--- PAGE 22 ---
+101 102 103 104 105 106
+101
+102
+103
+104
+Message size (bytes)
+Throughput (MB/s)
+AES-256-GCM
+ChaCha20-Poly1305
+Figure 4.3: Throughput versus message size (log-log scale).
+Effect of the data size and of partitioning
+Encrypting 104, 106 and 107 records with AES-256-GCM took 7.5 ms, 1.04 s and 8.4 s: the time
+grows linearly with the number of records, with a cost per record between 0.75 and 1.04 µs (the
+variation comes from memory caching effects). The cost therefore depends on the number of records,
+not on how they are grouped.
+To test partitioning, the same AES-GCM record encryption was run inside Spark tasks on 106
+records split in 1 to 16 partitions (Figure 4.4). With one partition Spark processes 165651 records/s;
+with two partitions, one per core, 251878 (a 1.5× speed-up); more than two partitions brings no
+further gain because only two cores exist. These Spark rates are lower than the plain one-core loop
+above because every record must travel from the JVM to a Python worker; the value of Spark is to
+scale across machines and to schedule I/O, not to speed up a single machine.
+1 2 4 8 16
+0
+100
+200
+300
+Number of partitions
+Records encrypted per second (×103)
+Figure 4.4: AES-GCM record encryption of 106 records inside Spark tasks (2 cores).
+Encryption inside the storage format
+Table 4.3 compares writing and reading a Parquet file of 107 records without encryption and with
+Parquet Modular Encryption, using a local key service that wraps keys with AES-GCM. The
+overhead of encrypting the whole file is small: +0.5% for writing and +14.5% for reading with
+AES_GCM_V1, and the file grows by only 0.17 MB (about 0.1%) because encryption operates on large
+pages with one nonce and one tag per page. The CTR variant is not faster on write and reads slower
+in this measurement. Encrypting only two columns costs almost nothing. We also checked that the
+encrypted files cannot be read without the keys. This confirms the principle above: encrypting large
+pages is far cheaper than encrypting records one by one.
+21
+
+--- PAGE 23 ---
+Table 4.3: Parquet Modular Encryption on 107 records (median of 3 runs).
+Variant Write (s) Read (s) Size (MB) Readable without keys
+plain 1.62 0.47 147.53 —
+AES_GCM_V1 (all columns) 1.63 0.54 147.69 no (locked)
+AES_GCM_CTR_V1 (all columns) 1.67 0.62 147.65 no (locked)
+AES_GCM_V1 (2 columns) 1.56 0.47 147.60 no (locked)
+Asymmetric cryptography, hashing and key derivation
+Table 4.4 gives the speed of public-key operations. The private-key RSA operations are slow (about
+3815 per second for RSA-2048, and 3 times less for RSA-3072), while elliptic curves reach the
+same security level with smaller keys and signatures (72-byte ECDSA signature against 256 bytes
+for RSA-2048). Verification and RSA public-key encryption are fast. These speeds (thousands of
+operations per second) are acceptable for establishing keys but not for protecting every record, which
+confirms the hybrid design of Chapter 3.3.
+Table 4.4: Public-key operations (operations per second, one core).
+Algorithm Security (bits) Encrypt / ECDH Decrypt Sign Verify Size (B)
+RSA-2048 112 37972 3815 3826 52224 256
+RSA-3072 128 28395 1281 1309 27544 384
+X25519 (ECDH) 128 32916 — — — 32
+P-256 (ECDH, ECDSA) 128 19358 — 43525 13156 72
+Hash functions run at gigabytes per second, but password-hashing functions are designed to be slow
+(Table 4.5): a PBKDF2 derivation with 600000 iterations takes 73 ms, scrypt (32 MiB of memory)
+64 ms and Argon2id (64 MiB) 111 ms, which limits an attacker to about 7 to 16 guesses per second
+per core, against millions per second for a plain SHA-256 (Chapter 5.6). HKDF, which is meant for
+strong secrets, derives 448000 keys per second, so deriving a key per file on demand is practically
+free.
+Table 4.5: Hash, MAC and key-derivation functions.
+Function MB/s
+SHA-256 1897
+SHA-512 836
+SHA3-256 585
+BLAKE2b 746
+HMAC-SHA256 1714
+Key derivation Time per derivation
+HKDF-SHA256 (32-byte key) 2.2µs
+PBKDF2-SHA256, 10000 iterations 1.26ms
+PBKDF2-SHA256, 600000 iterations 72.7ms
+scrypt, N = 214 (16 MiB) 28.6ms
+scrypt, N = 215 (32 MiB) 64.0ms
+Argon2id, t = 3, 64 MiB, 4 lanes 111ms
+Argon2id, t = 3, 64 MiB, 1 lane 142ms
+Computing on protected data
+Table 4.6 shows the price of the techniques of Chapter 3.5. Deterministic encryption (AES-SIV)
+and the blind index are as fast as ordinary encryption. Homomorphic encryption is a different order
+of magnitude: encrypting one value with Paillier takes 76 ms in our pure-Python implementation
+(a tuned library is several times faster) and produces a 512-byte ciphertext for an 8-byte number
+(64 times larger), although adding two ciphertexts is cheap. CKKS is far more efficient per value
+because 4096 values share one ciphertext: it encrypts them in 3.9 ms, multiplies two such vectors in
+2.7 ms, and its ciphertext is only 10 times larger than the data, with a relative error of 1.3 · 10−7
+22
+
+--- PAGE 24 ---
+on the product. For comparison, summing 4096 clear numbers takes about 1 µs with NumPy:
+homomorphic computation is thousands of times slower than clear computation, so it is suitable for
+a few critical aggregates, not for bulk processing.
+Table 4.6: Cost of techniques for computing on protected data.
+Technique Speed Size
+AES-SIV (deterministic) 1.42 million 3-character
+codes/s
++16 B per value
+Blind index (HMAC-SHA256) 0.89 million codes/s 16 B per value (truncated)
+Paillier, 2048-bit modulus encrypt 76.2ms; add 32µs;
+multiply by constant 0.06ms;
+decrypt 18.2ms
+512 B for an 8-byte value
+(64×)
+CKKS, degree 8192, 4096 values encrypt 3.9ms; add 0.045ms;
+multiply 2.7ms; decrypt
+0.65ms; max. relative error
+1.3 · 10−7
+331567 B for 32768 B of data
+(10.1×)
+Sum of 4096 clear numbers (NumPy) 1.0µs 32768 B
+CPU and memory
+All algorithms are CPU-bound: the CPU time equals the elapsed time (ratio 0.96 to 1.00 in Table 4.7),
+so the processor, not memory or disk, is the bottleneck, and adding cores is the way to scale. The
+extra memory of the record-level ciphers (about 34 to 39 MB for 300000 records) is the list of
+produced ciphertexts, not the cipher state, which is negligible; CKKS needs more (14 MB here, for
+contexts and 20 ciphertexts of about 330 kB).
+Table 4.7: CPU use and memory (child process per algorithm).
+Algorithm Work done CPU / elapsed Extra peak memory (MB)
+AES-256-GCM 300000 records 1.00 38.1
+ChaCha20-Poly1305 300000 records 1.00 38.1
+AES-256-CTR 300000 records 1.00 34.4
+AES-256-CBC 300000 records 0.99 39.0
+HMAC blind index 300000 records 0.96 15.2
+AES-SIV 300000 records 0.99 34.4
+Paillier-2048 100 encryptions 0.99 0.6
+CKKS-8192 20 vectors of 4096 0.99 13.5
+4.5 Estimation model
+From these measurements we derive a simple cost model for record-level encryption: T (N) ≈
+N (a + bL), where N is the number of records, L the record length, a the fixed cost per call and b the
+cost per byte. A least-squares fit on the message-size sweep gives, for AES-256-GCM, a = 0.75 µs
+and b = 8.7 · 10−5 µs per byte, so a 70-byte record costs about 0.76 µs. For bulk encryption of a
+volume V the model is T = V/throughput.
+Validation. The model predicts 7.5 s for 107 records (calibrated on 104 records) or 10.4 s (calibrated
+on 106 records); the measured time was 8.4 s. The error is therefore between −11 % and +24 %, so
+the model should be used as an order of magnitude (about ±25 %), not as a precise forecast.
+Extrapolation. Table 4.8 and Figure 4.5 apply the model to 108 and 109 records, using the
+per-record cost measured at 106 records for each algorithm, and the measured bulk throughput for
+block-level AES-256-GCM. Times are for one core; with W independent workers they are divided by
+about W, within the partitioning limits seen above.
+23
+
+--- PAGE 25 ---
+Table 4.8: Estimated time to encrypt N records of 70 bytes (one core).
+Method N = 107 N = 108 N = 109
+AES-256-GCM, record by record 10.4s 2min 17min
+ChaCha20-Poly1305, record by record 20.3s 3min 34min
+AES-256-CTR, record by record 50.1s 8min 1.4h
+AES-256-CBC, record by record 54.8s 9min 1.5h
+AES-256-GCM, large blocks 92ms 919ms 9.2s
+104 105 106 107 108 109
+10−4
+10−1
+102
+Number of records N
+Time (s)
+CBC (record)
+ChaCha20 (record)
+AES-GCM (record)
+AES-GCM (bulk blocks)
+measured (GCM)
+Figure 4.5: Estimated encryption time versus data volume (model lines) with measured AES-GCM points.
+The model also gives the storage cost: the 28 bytes of nonce and tag per record represent 28 GB of
+extra data for 109 records.
+4.6 Discussion and choice of algorithms
+The results lead to the choices of Table 4.9. Stored and transferred data use AES-GCM (256-bit
+key, or128-bitifspeediscritical), whichcombinesthebestspeed, integrityandparallelism; ChaCha20-
+Poly1305 is the alternative where AES hardware is missing. CBC is slower and unauthenticated, and
+CTR alone is fast but unauthenticated, so it is acceptable only where integrity is ensured elsewhere
+(as HDFS relies on separate checksums). Granularity matters as much as the algorithm: encrypt
+blocks or pages rather than single records (about 100 times faster here) unless field-level access
+control requires per-field keys, for which Parquet column encryption is the compromise. Keys are
+exchanged with ECDH (X25519 or P-256), derived with HKDF and wrapped by a KMS (RSA only
+for compatibility), and passphrases are hashed with Argon2id. For search and analytics, use a
+truncated blind index for equality, AES-SIV only where deterministic joins are unavoidable, Paillier
+or CKKS only for a few high-value aggregates, and avoid order-preserving encryption. Published
+statistics use differential privacy with a managed budget.
+Table 4.9: Algorithms retained for a CryptHealth-style platform.
+Need Choice Reason (measured)
+Data at rest, in transit AES-256-GCM on large
+blocks
+7693 MB/s, integrity, 28 B overhead per block
+No AES hardware ChaCha20-Poly1305 half the speed of AES here, but constant-time
+in software
+Key exchange, wrapping X25519 / P-256, then HKDF 33000 exchanges/s; small keys
+Passphrases Argon2id 111 ms per guess, memory-hard
+Equality search truncated HMAC blind
+index
+0.89million records/s, limited leakage
+Sums on encrypted data CKKS (vectors) 2.7 ms per 4096-value product
+Published statistics differential privacy noise addition costs nothing; budget needed
+24
+
+--- PAGE 26 ---
+Chapter 5. Security Analysis
+This chapter evaluates the security of the Big Data protection scheme designed in the previous
+chapters. After defining the system and the threat model, it studies the main weaknesses that remain
+even when strong algorithms are chosen. Several of them are demonstrated by small experiments on
+the synthetic data of Chapter 2 (attacks.py and integrity.py); every attack is run on our own
+synthetic data only.
+5.1 System Under Analysis
+The system processes a synthetic dataset containing an identifier, a category, a timestamp, a
+numerical value and a text field (Chapter 2). Records may be divided into partitions and processed
+independently in a simulated distributed environment.
+The protection scheme uses authenticated encryption (AES-GCM or ChaCha20-Poly1305)
+for sensitive fields; deterministic tokens or keyed blind indexes when equality searches
+are required; separate cryptographic keys; secure communication (TLS); and privacy-
+preserving publication of statistics. Authenticated encryption can be represented as
+(C,T ) = EncK (ν,P, AAD),
+where P is the plaintext, K the secret key, ν the nonce, C the ciphertext, T the authentication tag
+and AAD the additional authenticated data, which is authenticated but not encrypted (Figure 3.2).
+During decryption the tag must be verified, and if verification fails the plaintext must not be released.
+5.2 Threat Model
+The threat model defines the possible attackers, their capabilities and the security objectives. It
+assumes that standard cryptographic libraries and secure random number generators are used, that
+secret keys are initially unknown to the attackers, and that attackers may observe ciphertexts,
+metadata or communication patterns. External information may also be combined with published
+statistics. The main security goals are confidentiality, integrity, authenticity, privacy and
+availability. Six adversaries are considered (Figure 5.1):
+• Passive eavesdropper (A1): observes network traffic; TLS and authenticated communication
+help protect data in transit.
+• Storage attacker (A2): obtains disks, backups or stored files; encryption at rest and secure key
+management reduce exposure.
+• Curious insider (A3): misuses legitimate permissions; role-based access control and auditing
+limit abuse.
+• Active network attacker (A4): modifies, injects or replays messages; authenticated encryption
+and replay detection are required.
+• Malicious contributor (A5): submits fabricated or manipulated records; input validation and
+provenance checks reduce this risk.
+• Compromised processing node or key service (A6): may expose plaintext or keys; key
+isolation, least privilege and monitoring are essential.
+5.3 Nonce Collision
+A nonce is a value used during encryption and must be unique for each encryption under the same
+key when using AES-GCM or ChaCha20-Poly1305. For n independently generated random nonces
+of b bits, the birthday-bound approximation is
+P (collision) ≈ 1 − exp
+(
+− n(n− 1) 2 b+1 ) ,
+which for small probabilities becomes P ≈n(n− 1)/2 b+1. AES-GCM commonly uses 96-bit nonces;
+Table 5.1 gives the probabilities for random 96-bit nonces.
+25
+
+--- PAGE 27 ---
+Client
+data sources
+Cluster
+Kafka, Spark, HDFS
+Storage
+disks, backups
+KMS
+keys
+TLS AES-GCM
+A5 malicious contributor A1 eavesdropper A3 curious insider A2 storage attacker
+A4 active network attacker A6 compromised node / KMS
+Figure 5.1: Threat model: where each of the six adversaries acts.
+Table 5.1: Probability of at least one collision among n random 96-bit nonces.
+n (encryptions per key) Probability n (encryptions per key) Probability
+210 6.61 · 10−24 236 2.98 · 10−8
+220 6.94 · 10−18 240 7.63 · 10−6
+230 7.28 · 10−12 107 (our dataset) 6.31 · 10−16
+232 (NIST limit) 1.16 · 10−10 109 6.31 · 10−12
+Validation of the formula. We simulated it on a small nonce space (b = 32) with 400 trials per
+size: the measured frequency of at least one collision follows the theoretical curve closely (Figure 5.2),
+reaching 50% around n = 77 000 ≈ 1.18 · 216. For random 96-bit nonces the risk is negligible for one
+dataset (6.31 · 10−16 for 107 records) but grows with the square of the number of encryptions under
+one key; it reaches 2−33 at 232 messages, which is the limit NIST sets for random nonces [8]. The
+table assumes random nonces and is not a substitute for the algorithm’s full usage limits.
+0 20 40 60 80 100 120 140 160 180 200
+0
+20
+40
+60
+80
+100
+Number of nonces n (thousands), 32-bit space
+P(collision) (%) theory 1 − e−n2 /233
+simulation (400 trials)
+Figure 5.2: Birthday bound: simulation versus theory on a 32-bit nonce space.
+Consequence of reuse. Nonce reuse with the same key can be catastrophic. In counter-mode
+encryption, reusing a nonce reuses the keystream S:
+C1 = P1 ⊕S, C2 = P2 ⊕S =⇒ C1 ⊕C2 = P1 ⊕P2.
+We reproduced this with a real AES-GCM implementation: two records encrypted under the same
+key and nonce gave ciphertexts whose XOR was exactly the XOR of the plaintexts (confirmed), and
+an attacker who knew one record (for example a standard template note) recovered the other one
+completely (confirmed). In GCM a repeated nonce may also compromise the authentication. Risks
+are reduced by using unique counter-based nonces, assigning separate prefixes or ranges
+to distributed nodes (worker identifier ∥ counter), persisting counters across restarts, one
+key per file or column to keep n small, and rotating keys within the applicable usage limits; a
+nonce-misuse-resistant mode (AES-SIV, AES-GCM-SIV) limits the damage to equality.
+26
+
+--- PAGE 28 ---
+5.4 Integrity and Active Attacks
+Encryption alone does not protect the complete processing workflow against every active attack. We
+tested the four classical cases with AES-GCM (Table 5.2).
+• Tampering: changing ciphertext bits causes the authentication of AES-GCM or ChaCha20-
+Poly1305 to fail, and the decryption must reject the modified message. In our test, 3000 random
+single-bit flips in the nonce, the ciphertext or the tag were all rejected.
+• Substitution or reordering: a valid ciphertext may be moved to another record. Binding
+the record metadata to the ciphertext as AAD, for example AAD = ID ∥ Timestamp ∥ Category,
+detects this: without AAD all 1000 moved ciphertexts were accepted, with AAD none was.
+• Replay: an attacker resends a previously valid message. Authenticated encryption does not
+prevent replay (all 2000 copies of 1000 messages were valid); unique message identifiers, sequence
+numbers, timestamps and replay records are needed, and a sequence check accepted only the
+1000 originals.
+• Deletion: an attacker removes records or partitions, which authentication of single records
+cannot see. Integrity manifests, Merkle trees, signed checkpoints, record counts, replication
+and backups help detect or recover from deletion. A record count detects a deletion but not a
+replacement; a Merkle root detects both. Computing the root of 106 records took 0.67 s, and
+proving that one record belongs to the dataset needs only 640 bytes. The trusted root or manifest
+must itself be protected (for example signed).
+Table 5.2: Active attacks against authenticated records (measured, synthetic data).
+Attack Without the extra defence With the defence
+Tampering (3000
+random bit flips in
+nonce, ciphertext or tag)
+— 3000 of 3000 rejected by the tag
+check
+Substitution (1000
+ciphertexts moved to
+another record)
+1000 of 1000 accepted (no AAD) 0 accepted with AAD = ID ∥ time ∥
+category
+Replay (1000 messages,
+each sent twice)
+2000 of 2000 copies accepted by
+AEAD alone
+1000 accepted with a
+sequence-number check
+Deletion or replacement
+of one record in 106
+a record count detects deletion but
+not replacement
+Merkle root detects both (0.67s to
+compute)
+5.5 Key Compromise
+A key compromise occurs when an unauthorised person obtains a secret key. A typical system uses a
+data encryption key (DEK) to encrypt records, a key encryption key (KEK) to protect DEKs,
+an index key to generate searchable tokens, and a signing key for digital signatures. In envelope
+encryption (Chapter 3.8),
+C = EKDEK (P ), W = EKKEK (KDEK),
+where W is the wrapped DEK. A key derivation function such as HKDF can derive separate keys
+using different context labels: compromising one derived key should not reveal another under the
+function’s security assumptions, but compromising the master secret may expose all keys
+derived from it. Compromising a DEK exposes the data encrypted with it; compromising the
+index key may reveal searchable values through enumeration (Section 5.6); a compromised signing
+key allows forged signatures, for instance of the integrity manifests of Section 5.4.
+The impact therefore depends on the level in the hierarchy. Take a platform storing F = 105 files in
+Z = 100 encryption zones (1000 files each), with 109 records of 70 bytes (≈70 GB). Table 5.3 gives
+the share of data exposed if an attacker who already holds the ciphertext obtains one key.
+27
+
+--- PAGE 29 ---
+Table 5.3: Impact of a key compromise (attacker already holds the stored ciphertext and wrapped keys).
+Compromised key Data exposed Share Recovery
+One data key (DEK) one file 0.001% re-encrypt that file
+One zone key (KEK) 1000 files (one
+zone)
+1% re-wrap the zone’s DEKs (about 1ms)
+Root key (and access to
+the KMS data)
+all 100000 files 100% rotate the root, re-wrap all KEKs
+Single global key (no
+hierarchy)
+all files 100% re-encrypt all data (≈70GB)
+Wrapped keys and
+ciphertext, but no KMS
+access
+nothing 0% —
+A single global key makes any leak total; the hierarchy confines it. Re-wrapping the 1000 DEKs of
+one zone after a KEK leak takes about 1 ms, and all 105 DEKs about 0.1 s, using the measured rate of
+about one million AES-GCM operations per second, whereas re-encrypting the whole 70 GB needs at
+least 9 s of pure computation at the measured bulk speed, and in practice much longer because all data
+must be read and written. A leaked DEK does require re-encrypting that file. Countermeasures
+are key separation, secure key storage (HSM or KMS), least-privilege permissions, key rotation and
+revocation, secure backups, ephemeral key exchange for forward secrecy, crypto-shredding to erase
+data, and monitoring of key usage. If the KMS itself is compromised the hierarchy no longer helps,
+so it needs the strongest isolation and separation of duties.
+5.6 Deterministic-Token Leakage
+A deterministic token produces the same output for the same input and key:
+T = FKIDX (m).
+This supports equality searches but reveals when records contain the same value. An attacker
+may count token frequencies and compare them with known category distributions. We tested this
+frequency analysis on the category column: the attacker sees only the tokens HMACk(code), does
+not know the key, but knows the public popularity ranking of the codes; they sort the tokens by
+frequency and match them with the ranking (Figure 5.3).
+102 103 104 105 106
+0
+20
+40
+60
+80
+100
+Number of records n
+Records recovered (%)
+deterministic, Zipf codes
+deterministic, uniform codes
+randomised encryption (best guess)
+Figure 5.3: Frequency analysis on 100 deterministic tokens (average of several runs).
+On skewed (Zipf) data the attack recovers 37.4% of the records with only 100 records, 65.0% with
+104 and 93.5% with 106, against 23.4% for the best blind guess when encryption is randomised:
+more data helps the attacker. On uniform data the attack is no better than chance (about 1%).
+Index-key compromise and small domains. If the index key is compromised, an attacker can
+generate tokens for every value in a small domain (such as Student, Teacher, Administrator and
+Guest) and match them against the stored tokens. In our test, the four tokens recovered the value of
+all 100000 records in 4 ms. The same happens without any key when the token is an unkeyed hash
+28
+
+--- PAGE 30 ---
+of a small input space: our machine computes 3.4 million SHA-256 hashes per second in a simple
+Python loop and inverted the hash of a date of birth by testing all 45656 dates from 1900 to 2024 in
+0.06 s. Table 5.4 extrapolates the time needed to exhaust larger spaces, from the measured rates.
+Table 5.4: Time to test every value of a small input space (one core, from measured rates).
+Protection of the value Dates of birth (4.6 · 104) 6 digits (106) 9 digits (109)
+Unkeyed SHA-256 (3.4million/s) 13ms 295ms 5min
+PBKDF2-SHA256, 600000 it. (13.8/s) 55min 20.2h 2.3years
+scrypt N = 215 (15.6/s) 49min 17.8h 2.0years
+Argon2id, 64 MiB, 1 lane (7.1/s) 1.8h 1.6days 4.5years
+HMAC-SHA256, secret 256-bit key unknown infeasible infeasible infeasible
+To reduce this risk, index keys should be stored separately from data-encryption keys,
+access to token-generation services should be restricted, and deterministic indexes should be avoided
+for sensitive attributes with small value domains whenever possible. A secret key stops enumeration
+by outsiders, not by a key holder, and blind indexes still leak equality and frequency patterns
+(truncating them and flattening the distribution reduce, but do not remove, this leakage).
+5.7 Re-identification and Statistical Privacy
+Removing direct identifiers does not guarantee privacy. Quasi-identifiers such as age, sex, region or
+occupation may identify individuals when combined with external information. If ki records share
+the same quasi-identifier combination as record i, a simple heuristic risk measure is
+Ri = 1 ki , Ravg = 1 N N∑ i=1 1 ki .
+It indicates uniqueness but is not a formal probability or privacy guarantee. (Each group of k
+records contributes k· 1 k = 1, so Ravg equals the number of groups divided by N.) A dataset
+satisfies k-anonymity when every quasi-identifier combination appears in at least k records; it
+may still reveal sensitive information if all members of a group share the same sensitive attribute.
+We measured this on a synthetic population of 105 people with skewed ages and regions, assuming
+the attacker owns a public list covering 60% of the population (Table 5.5). With the exact birth
+date, sex and region, 91.6% of the records are unique and 54.9% of the people are re-identified;
+generalising (birth year, then 10-year age band, then 5 macro-regions) removes the risk, with a
+smallest group of k = 2 and then k = 53, at the price of less precision.
+Table 5.5: k-anonymity on a synthetic population of 105 people.
+Generalisation level Groups Unique (%) Smallest k Ravg Re-identified (%)
+Exact birth date, sex, region 95654 91.6 1 0.957 54.9
+Birth year, sex, region 9200 1.0 1 0.092 0.6
+10-year age band, sex, region 1000 0.0 2 0.010 0.0
+Age band, sex, 5 macro-regions 100 0.0 53 0.001 0.0
+Differential privacy limits the influence of one individual’s data on a statistical result. A mechanism
+M satisfies (ε,δ)-differential privacy when
+Pr[M(D) ∈S] ≤ eε Pr[M(D′) ∈S] + δ,
+where the neighbouring datasets D and D′ differ in one individual’s contribution (the Laplace
+mechanism below achieves δ = 0). A smaller ε generally gives stronger privacy but more noise. For
+the Laplace mechanism the noise scale is b = ∆f/ε. Assuming ∆f = 1, the expected absolute error
+is 1/ε and the noise RMSE is
+√
+2/ε. At ε = 0.1 the expected absolute error is 10 and the RMSE
+29
+
+--- PAGE 31 ---
+14.142, and at ε = 1 they are 1 and 1.414; our simulation of 2 · 106 draws gave 10.01 and 14.16 at
+ε = 0.1, and 1.00 and 1.41 at ε = 1. On the count of the most frequent code in 106 records (true
+value 234187), the error does not depend on the dataset size (Table 5.6): at ε = 0.1 it is about 9.9,
+i.e. 0.004% of the value. For a mean the sensitivity shrinks with the number of records: at ε = 0.1
+the relative error is 1.97% for 1000 records but 0.0019% for 106.
+Table 5.6: Differential privacy: error of a count query (true count 234187).
+ε Mean absolute error Theory (1/ε) Relative error (%)
+0.01 100.3 100.0 0.0428
+0.05 20.1 20.0 0.0086
+0.1 9.9 10.0 0.0042
+0.5 2.0 2.0 0.0009
+1.0 1.0 1.0 0.0004
+2.0 0.5 0.5 0.0002
+Statistical releases also face averaging attacks, where repeated noisy outputs cancel the random
+noise, and differencing attacks, where overlapping query results reveal an individual’s contribution.
+With ε = 0.1 per answer, the error of the average falls from 10.4 (one answer) to 0.36 after 1000
+answers (Table 5.7), almost the exact count. For differencing, the attacker asks for the count over
+everyone and the count over everyone except a target; without noise the difference reveals the
+target’s attribute with certainty, and with noise the success rate depends on ε (Table 5.8), while
+the privacy cost of the two answers is 2ε. Composition shows the real privacy loss: k answers cost
+kε. Mitigations are query restrictions, minimum group sizes, contribution limits and a cumulative
+privacy budget enforced by the platform.
+Table 5.7: Averaging attack (ε = 0.1 per answer).
+Answers Mean abs. error Total ε
+1 10.40 0.1
+10 3.56 1
+100 1.11 10
+1000 0.36 100
+Table 5.8: Differencing attack (guessing a target’s
+bit).
+ε per query Total ε Success (%)
+0.1 0.2 51.1
+0.5 1 56.1
+1 2 62.0
+2 4 72.4
+5 10 90.8
+no noise — 100.0
+5.8 Residual Risks
+Even with encryption, some risks remain:
+• Metadata leakage: file sizes, access times and communication patterns may remain visible.
+• Implementation weaknesses: poor randomness, nonce errors, outdated libraries or incorrect
+tag verification can undermine security.
+• Insider and endpoint threats: authorised users or compromised processing nodes may access
+plaintext, since records are decrypted in memory to be processed; only homomorphic encryption
+or trusted hardware avoids this, at a high cost (Chapter 4.4). The KMS is also a single point of
+attack (Section 5.5).
+• Performance and human errors: advanced encryption may increase computation and storage
+costs (Chapter 4); weak passwords, exposed credentials and misconfigured permissions create
+additional vulnerabilities.
+• Quantum threats: Shor’s algorithm threatens RSA and elliptic-curve cryptography on suffi-
+ciently powerful quantum computers, so data that must stay confidential for decades is at risk
+of later decryption. Grover’s algorithm reduces the effective security of symmetric key search;
+30
+
+--- PAGE 32 ---
+AES-256 offers a larger margin than AES-128. Post-quantum standards such as ML-KEM,
+ML-DSA and SLH-DSA provide migration options.
+• Limits of this study: the data are synthetic, measurements come from one 2-core virtual
+machine in Python with no network or cluster, the attack results illustrate mechanisms rather
+than real-world rates, and no formal proof or external audit was performed.
+5.9 Conclusion
+This chapter analysed the main security threats and limitations of encryption and privacy protection
+in Big Data environments. The threat model identified six adversaries: the eavesdropper, the
+storage attacker, the curious insider, the active network attacker, the malicious contributor, and
+the compromised processing node or key service. The analysis showed the importance of nonce
+uniqueness in authenticated encryption, that authentication detects tampering and substitution
+(when the record metadata is bound as AAD) but not replay or deletion, the consequences of key
+compromise at each level of the key hierarchy, and the information leaked by deterministic tokens.
+The discussion of k-anonymity and differential privacy showed that removing direct identifiers does
+not prevent re-identification, and that repeated or overlapping queries erode privacy unless a budget
+is enforced. Several residual risks remain: metadata leakage, implementation vulnerabilities, insider
+and endpoint threats, human errors and the quantum threat. Overall, encryption is a fundamental
+component of Big Data security, but it is not a complete solution: a comprehensive strategy must
+combine cryptographic mechanisms, secure key management, access control, privacy-preserving
+techniques, monitoring and regular security assessments.
+31
+
+--- PAGE 33 ---
+General Conclusion
+This study followed Big Data protection from the problem to the evidence. Chapter 1 showed
+that scale, distribution, key management, computation on protected data and privacy of results
+are the specific difficulties. Chapter 2 supplied a controlled, reproducible synthetic dataset of up
+to 107 records and a local model of partitioned processing. Chapter 3 organised the techniques by
+the problem they solve, from AES-GCM and ChaCha20-Poly1305 to homomorphic encryption and
+differential privacy, and showed how HDFS, Parquet, Kafka and Spark integrate them.
+The measurements of Chapter 4 give clear guidance. AES-256-GCM reaches 7693 MB/s on large
+blocks and about one million records per second when records are encrypted one by one, with
+integrity included; encrypting whole pages is about 100 times cheaper than encrypting records,
+and Parquet Modular Encryption added only +0.5% to writing and +14.5% to reading a 107-
+record file. Public-key operations and slow key-derivation functions cost milliseconds and belong
+to key management, not to bulk data; homomorphic encryption is thousands of times slower than
+clear computation and suits only a few critical aggregates. Chapter 5 showed that the remaining
+weaknesses lie in usage: random nonces must be limited per key, a key hierarchy confines the damage
+of a leak, deterministic tokens of a skewed column let a frequency analysis recover up to 93.5%
+of the values, small input spaces behind unkeyed hashes are broken in a fraction of a second, and
+published statistics need generalisation or differential privacy with an enforced budget.
+Recommendations for a platform such as CryptHealth. Encrypt stored and transmitted
+data with AES-256-GCM (or ChaCha20-Poly1305 without AES hardware) on blocks or pages;
+manage keys with a KMS, envelope encryption and HKDF-derived per-file keys, with rotation and
+crypto-shredding; use deterministic techniques only for the few fields that need searching, with keyed
+and truncated indexes; reserve homomorphic encryption for targeted statistics; and publish statistics
+with differential privacy.
+Limits and perspectives. The data are synthetic and the measurements come from one 2-core
+machine, so absolute values will differ on a real cluster; the next step is to repeat the experiments
+on several nodes with a real KMS and HDFS, to measure order-preserving and format-preserving
+encryption, to test hardware key protection, and to prepare the migration of key exchange to
+post-quantum algorithms. With real data under an appropriate agreement, the re-identification
+study could also be repeated on realistic distributions.
+32
+
+--- PAGE 34 ---
+Appendix A. Reproducing the experiments
+All numbers of Chapters 2, 4 and 5 come from the following programs, run in this order (tested with
+Python 3.13 and Java 21):
+File Role
+simulate.py synthetic records, Parquet files, distributions (Chapter 2)
+spark_local.py Spark local-mode partitioning experiments (Chapters 2.4, 4.4)
+bench.py benchmarks: bulk records sizes asym hash he parquet resources
+(Chapter 4)
+attacks.py, integrity.py nonce, frequency, brute-force, k-anonymity and differential-privacy
+experiments (Chapter 5)
+build_report.py rebuilds this report’s tables and charts from results/*.json
+pip install cryptography numpy pyarrow pyspark argon2-cffi phe tenseal
+python3 simulate.py ; python3 spark_local.py
+python3 bench.py ; python3 attacks.py ; python3 integrity.py
+python3 build_report.py # regenerates report.tex with the new numbers
+Re-running on another machine replaces the measured values (speeds, times); the random seeds
+are fixed, so the synthetic data and the attack results are identical, apart from small variations in
+timings.
+33
+
+--- PAGE 35 ---
+References
+[1] D. Laney, 3D Data Management: Controlling Data Volume, Velocity and Variety, META Group, 2001.
+[2] J. Dean and S. Ghemawat, “MapReduce: Simplified Data Processing on Large Clusters,” OSDI, 2004.
+[3] Apache Hadoop, HDFS Architecture, https://hadoop.apache.org.
+[4] Apache Parquet, Documentation, https://parquet.apache.org.
+[5] M. Zaharia et al., “Resilient Distributed Datasets: A Fault-Tolerant Abstraction for In-Memory Cluster
+Computing,” NSDI, 2012.
+[6] J. Kreps, N. Narkhede, J. Rao, “Kafka: a Distributed Messaging System for Log Processing,” NetDB,
+2011.
+[7] M. Dworkin, Recommendation for Block Cipher Modes of Operation: Methods and Techniques, NIST
+SP 800-38A, 2001.
+[8] M. Dworkin, Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and
+GMAC, NIST SP 800-38D, 2007.
+[9] M. Dworkin, Recommendation for Block Cipher Modes of Operation: Methods for Format-Preserving
+Encryption, NIST SP 800-38G, 2016.
+[10] Y. Nir and A. Langley, ChaCha20 and Poly1305 for IETF Protocols, RFC 8439, 2018.
+[11] E. Barker, Recommendation for Key Management, Part 1: General, NIST SP 800-57 Part 1 Rev. 5, 2020.
+[12] NIST, Module-Lattice-Based Key-Encapsulation Mechanism Standard, FIPS 203, 2024.
+[13] NIST, SHA-3 Standard: Permutation-Based Hash and Extendable-Output Functions, FIPS 202, 2015.
+[14] H. Krawczyk, M. Bellare, R. Canetti, HMAC: Keyed-Hashing for Message Authentication, RFC 2104,
+1997.
+[15] H. Krawczyk and P. Eronen, HMAC-based Extract-and-Expand Key Derivation Function (HKDF),
+RFC 5869, 2010.
+[16] K. Moriarty, B. Kaliski, A. Rusch, PKCS #5: Password-Based Cryptography Specification v2.1, RFC 8018,
+2017.
+[17] C. Percival and S. Josefsson, The scrypt Password-Based Key Derivation Function, RFC 7914, 2016.
+[18] A. Biryukov, D. Dinu, D. Khovratovich, S. Josefsson, Argon2 Memory-Hard Function for Password
+Hashing and Proof-of-Work Applications, RFC 9106, 2021.
+[19] OWASP, Password Storage Cheat Sheet, https://cheatsheetseries.owasp.org.
+[20] D. Harkins, Synthetic Initialization Vector (SIV) Authenticated Encryption Using AES, RFC 5297, 2008.
+[21] P. Paillier, “Public-Key Cryptosystems Based on Composite Degree Residuosity Classes,” EUROCRYPT,
+1999.
+[22] J. H. Cheon, A. Kim, M. Kim, Y. Song, “Homomorphic Encryption for Arithmetic of Approximate
+Numbers,” ASIACRYPT, 2017.
+[23] M. Naveed, S. Kamara, C. V. Wright, “Inference Attacks on Property-Preserving Encrypted Databases,”
+ACM CCS, 2015.
+[24] C. Dwork, F. McSherry, K. Nissim, A. Smith, “Calibrating Noise to Sensitivity in Private Data Analysis,”
+TCC, 2006.
+[25] L. Sweeney, “k-anonymity: a Model for Protecting Privacy,” Int. J. Uncertainty, Fuzziness and Knowledge-
+Based Systems 10(5), 2002.
+[26] Apache Hadoop, Transparent Encryption in HDFS, https://hadoop.apache.org.
+[27] Apache Parquet, Parquet Modular Encryption, https://parquet.apache.org.
+34

@@ -278,14 +278,12 @@ Ne supprimez pas et ne remplacez pas les fichiers de clés pour tenter de corrig
 
 ## 12. Conserver le projet et partager son code
 
-Le dépôt GitHub contient le code, les tests, les documents de conception et ce guide. Il exclut :
+Le dépôt public `wassimLNS/tp3app1` contient le code, les tests, les documents de conception, ce guide et les fichiers de travail accessibles : résultats d'expériences, fichiers Parquet synthétiques, texte extrait du rapport, captures de pages du PDF, bibliothèque d'extraction `.tools/` et caches Python. Le fichier `.gitignore` a été supprimé à la demande du propriétaire.
 
-- `instance/` : base de données, sessions, clés locales et expériences enregistrées dans l’application ;
-- `results/` et `tmp/` : sorties d’expériences et fichiers temporaires ;
-- `.venv/`, les caches Python et les fichiers secrets locaux.
+Deux fichiers restent uniquement sur l'ordinateur : `instance/kms/root.key` et `instance/crypthealth.sqlite3`. Le contrôle automatique de publication a refusé l'envoi public de la clé racine et de la base chiffrée qu'elle protège. Ces fichiers ont été retirés de la sélection Git sans être supprimés du disque. Le cache temporaire de pytest est également absent, ses permissions locales empêchant sa lecture ; il n'est pas nécessaire au fonctionnement de l'application.
 
-Un nouveau clonage du dépôt recrée donc sa propre base de démonstration et ses propres clés au premier démarrage. Le code versionné n’est pas une sauvegarde des données de l’application.
+Un nouveau clonage crée donc une nouvelle base de démonstration et de nouvelles clés au premier démarrage. Les résultats synthétiques exportés restent présents dans le dépôt. Le budget statistique de la nouvelle base démarre à 5 ε.
 
-Pour continuer vos essais locaux, conservez le dossier `instance/`. **Ne publiez jamais sa clé racine ni sa base de données sur GitHub.** Les identifiants de démonstration présents dans ce guide sont fictifs et réservés aux tests.
+Pour continuer les essais sur votre installation existante, conservez votre dossier `instance/`. La base et sa clé doivent rester associées. Sans `.gitignore`, une commande générale telle que `git add .` peut sélectionner les fichiers locaux : vérifiez toujours la liste des fichiers avant un prochain envoi.
 
-Avant tout usage réel, il faut notamment un service de clés isolé, HTTPS, une vérification des professionnels, un parcours de consentement patient et une revue de sécurité. L’application actuelle écoute uniquement sur l’ordinateur local et ne doit pas recevoir de véritables données médicales.
+Avant tout usage réel, il faut notamment un service de clés isolé, HTTPS, une vérification des professionnels, un parcours de consentement patient et une revue de sécurité. L'application actuelle écoute uniquement sur l'ordinateur local et ne doit pas recevoir de véritables données médicales.

@@ -1,0 +1,11 @@
+{
+  "records": 10000,
+  "seed": 42,
+  "distribution": "zipf",
+  "values": "lognormal",
+  "output": "tmp/qa-synthetic.parquet",
+  "seconds": 0.373,
+  "parquet_bytes": 185523,
+  "chunk_records": 1000000,
+  "synthetic": true
+}
