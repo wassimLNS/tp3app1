@@ -1,52 +1,65 @@
 # CryptHealth
 
-**Guide en français : [Guide d’utilisation de CryptHealth](GUIDE_UTILISATION.md)** — installation, comptes de test, parcours par rôle, laboratoire et dépannage.
+**Guide en français : [Guide d’utilisation](GUIDE_UTILISATION.md).**
 
-A working local medical-record application and encryption research lab built from `CryptHealth_Project.md` and **`report (2).pdf`**, with the PDF taking priority. Python / Flask, SQLite, a buildless JavaScript interface, cryptography, Argon2id, NumPy, and PyArrow.
+A local medical-record app and synthetic encryption research lab. The latest user requirement takes precedence over the earlier PDF-based KMS implementation: **only doctors and patients retain clinical keys; only doctors create and encrypt records; both can decrypt locally.**
 
-## Start the app
+## Start
 
-From this folder:
+Python 3.11+ and a recent browser with Web Crypto are required (tested with Python 3.14 and Node for the crypto tests).
 
 ```powershell
 python -m pip install -r requirements.txt
 python app.py
 ```
 
-Open **http://127.0.0.1:5000**. No Node build, cloud account, external assets, or API credentials are required. `start.ps1` also starts the app. Python 3.11 or newer is recommended; verified here on Python 3.14. SQLite and the local KMS root are created on first launch under the local `instance/` directory. Keep both when restarting.
+Open **http://127.0.0.1:5000**. Outside localhost, use HTTPS so Web Crypto and transport protection work. No cloud account, Node build, external assets or API credentials are needed to run the app. Node is needed for the client-crypto tests.
 
-**Work snapshot in `wassimLNS/tp3app1`:** this public repository includes generated results, synthetic Parquet files, temporary research artifacts, the PDF extraction library and accessible Python caches, as requested. There is no `.gitignore`. Automatic publication review rejected uploading the local KMS root key and the encrypted database together; those two files remain local and are not committed. The unreadable pytest cache is also omitted. A fresh clone generates its own demo database and private development key on first launch. Without a gitignore, inspect the staged file list before subsequent commits.
+## Demo accounts
 
-## Try the workflows
+All use `CryptHealth!2026`:
 
-Use the Doctor, Patient, and Ministry buttons on the welcome screen, or sign in with these **fictional demo accounts**. All use `CryptHealth!2026`:
+- Doctor: `sara@crypthealth.demo` (Algiers).
+- Other doctors: `yacine@crypthealth.demo` (Oran), `lina@crypthealth.demo` (Constantine).
+- Patient: `amina@crypthealth.demo` (`patient-001`).
+- Hospital: `hospital@crypthealth.demo`.
+- Wilaya: `wilaya@crypthealth.demo`.
+- Ministry: `ministry@crypthealth.demo`.
 
-- Doctor: `sara@crypthealth.demo` (Mustapha Pacha, Algiers).
-- Second doctor: `yacine@crypthealth.demo` (Oran).
-- Third doctor: `lina@crypthealth.demo` (Constantine).
-- Patient: `amina@crypthealth.demo`.
-- Hospital director: `hospital@crypthealth.demo` (Mustapha Pacha).
-- Wilaya authority: `wilaya@crypthealth.demo` (Algiers).
-- Ministry delegate: `ministry@crypthealth.demo` (national).
+A fresh instance creates 18 fictional patient profiles and their doctor relationships, with **no pre-encrypted clinical records**: creating those requires the doctor's privately retained key. Existing accounts and records are preserved.
 
-The initial demo contains 18 fictional patients and 25 records. Amina has records from two doctors. Sara sees only her own encounters; Amina sees both doctors' encounters. Organizational users receive scoped operational metadata and noisy statistics, with no clinical-record access.
+## Doctor/patient key workflow
 
-As a doctor, register a patient, retain the initial password for private handover, or link an existing patient using their account identifier (`patient-001` is Amina in the demo). Create a record, filter by disease code, then open it to verify and decrypt its content. Multiple records for the same doctor and patient on the same day are supported.
+1. As Sara, open **My clinical keys**, generate a random doctor secret, and retain it privately outside the app. The secret is displayed only on this device and is not saved by the application.
+2. In the same screen, select Amina, enter your doctor secret, and derive her patient key. Share that pair key privately with Amina. Keep the doctor secret to yourself.
+3. Open **New medical record**, select Amina, enter your doctor secret and fictional clinical fields, then **Encrypt & save record**. Only metadata, ciphertext and keyed blind indexes are submitted.
+4. As Sara, open the record and enter the same doctor secret to decrypt locally.
+5. As Amina, open **My records** and enter the pair key supplied by Sara. Use a different doctor's pair key for that doctor's records.
 
-As the Ministry, open Health analytics and publish a distinct-patient disease count. Change ε to explore the privacy/accuracy trade-off. A global, persistent ε budget of 5 covers fresh answers across every organizational account and scope; duplicate queries on the same dataset reuse their previous noisy answer. Open Security & keys to rotate a hospital KEK and inspect audit activity. Rotation rewraps data-key material without changing clinical ciphertext.
+Account passwords and clinical keys have separate roles. The app offers no server-side clinical-key recovery. Keys are not stored in localStorage, sessionStorage or IndexedDB. Input fields are cleared after use; JavaScript cannot guarantee physical memory erasure. Losing all copies of a doctor secret and its usable pair keys can make records unreadable.
 
-The Research lab generates seeded synthetic datasets, exports real Snappy Parquet, measures five symmetric ciphers plus hashing / HKDF / X25519 / Argon2id, estimates encryption cost from those local measurements, and runs integrity, frequency-inference, toy nonce-collision, and Laplace-error experiments. Results persist per account and can be downloaded as JSON. Browser generation is capped at 100,000 records to keep the local app responsive.
+## Architecture and record format
 
-## PDF precedence and implementation decisions
+- `static/client-crypto.mjs` performs clinical encryption and decryption with browser Web Crypto. A 32-byte doctor secret derives a doctor–patient key with HKDF-SHA256. The patient retains that pair key. Each record's AES-256-GCM key is derived from the pair key and the record UUID/version.
+- HKDF uses SHA-256, a public salt `CryptHealth/HKDF/v1`, and explicit versioned context strings. Pair context is `pair:v1:` followed by the JSON array `[doctor_id, patient_id]`. Record context is `clinical:<id>:v3`.
+- AES-GCM envelopes are Base64 of a 12-byte random nonce followed by ciphertext and a 16-byte tag. AAD is sorted, compact UTF-8 JSON containing record/patient/doctor/hospital identifiers, UTC timestamp, status, version and both blind-index tokens. AAD is authenticated, not encrypted. Wrong keys or changed AAD/ciphertext cause local rejection before displaying plaintext.
+- Blind indexes are per pair, with separate HKDF contexts for disease and treatment HMAC-SHA256 keys, truncated to 16 bytes. Values are trimmed and uppercased. Compatible tokens reveal equality/frequencies within that pair; they are not compatible across doctors/patients.
+- `POST /api/records/prepare` is doctor-only and creates immutable nonsecret metadata. `POST /api/records` accepts exactly `id`, `ciphertext`, `disease_token`, `medicine_token`; it rejects clinical fields and keys. Submission IDs are idempotent and conflicting replacements are rejected. `GET /api/records/<id>` returns ciphertext/metadata only, after checking doctor ownership or patient identity.
+- `crypto_service.py` now contains only stateless Python crypto helpers for synthetic research and interoperability checks. **LocalKMS was removed, and app.py never imports these helpers for clinical processing.** No root/zone keys are generated or loaded by the current server.
+- The patient UI has no encryption/record-creation workflow and patient API writes are forbidden. Because AES is symmetric, possession of a pair key technically allows offline encryption of arbitrary bytes; it does not authorize saving records. Doctor-only creation is enforced by authenticated API permissions, not by a digital-signature scheme.
+- Hospital/Wilaya/Ministry roles cannot retrieve clinical ciphertext via record endpoints or decrypt content. They retain scoped operational oversight and access to synthetic research. Key-rotation endpoints are disabled.
 
-- **Key management:** PDF sections 3.8 and 4.6 and the General Conclusion override the Markdown's manual-secret/no-KMS design. A development KMS adapter wraps per-hospital KEKs; KEKs wrap random per-record material; HKDF-SHA256 derives a record key. No doctor or patient must type a clinical key. Account authentication controls authorized key use.
-- **Trust boundary:** This implementation uses a trusted application service to encrypt and decrypt. It is not end-to-end or zero-knowledge encryption: authorized application memory sees clinical plaintext. The report explicitly discusses this processing-node risk. The earlier Markdown's client-only assertion does not describe this implementation.
-- **Granularity:** Clinical encounters have independent access permissions, so each encounter is one authenticated encrypted object. Large synthetic datasets use Parquet row groups. The benchmark compares bulk blocks with individual records, reflecting section 4.6's recommendation to prefer pages/blocks where permissions permit. The generator's Parquet export contains synthetic plaintext; it is not represented as Parquet Modular Encryption.
-- **Algorithms:** Stored clinical content uses AES-256-GCM, a random 96-bit nonce, a 128-bit tag, and fresh per-record key material. HKDF context and salt are versioned in `crypto_service.py`. AAD binds record ID, doctor, patient, hospital, UTC timestamp, status, format version, and both blind-index tokens. Decryption releases nothing when authentication fails. Wrapped key material is bound to the same AAD. JSON is canonical UTF-8 with sorted keys and compact separators; Base64 envelopes contain nonce followed by ciphertext and tag.
-- **Search:** Disease and treatment tokens use domain-separated national HMAC-SHA256 keys, normalized by trimming and uppercasing, truncated to 128 bits. The single national compatibility domain allows cross-hospital counts, but leaks equality and frequencies across hospitals. Clients cannot request arbitrary token generation. Treatment tokens are stored for the model; the current UI exposes disease equality search only. Clinical keys and index keys remain separate.
-- **Identifiers:** UUID record IDs replace the Markdown's `(patient, doctor, date)` primary key to allow multiple same-day records. A unique `(doctor, request_id)` constraint handles repeated submissions idempotently. This is replay protection for duplicate writes, not general proof against database deletion or rollback.
-- **Statistics:** Restricted disease-count queries use distinct patients (contribution bound 1), CSPRNG Laplace noise with sensitivity 1, nonnegative rounded outputs, and transactional cumulative ε accounting. No exact disease counts or arbitrary patient-exclusion filters are returned to organizational users. Generalizing quasi-identifiers or claiming k-anonymity is not a substitute for this budget.
-- **Permissions:** Doctors own their encounters; patients own their history; hospital / Wilaya / Ministry roles see successively wider analytics scopes. Organizational rank does not grant clinical access. Audit metadata includes record references, not clinical text or secrets.
+## Analytics
+
+The live statistics interface publishes **total distinct-patient counts** within the user's organizational scope, with sensitivity 1, CSPRNG Laplace noise, cached answers and a transactionally enforced shared epsilon budget of 5. Every patient represented in the scoped records contributes once. Historical releases remain visible and retain their original privacy cost.
+
+Disease-specific server lookup/publication is disabled: the server no longer has a national index secret, and per-pair indexes cannot honestly be grouped by clinical category across hospitals. No clinical code is sent in plaintext to restore that functionality. The synthetic research lab still demonstrates disease/category distributions, benchmarks and privacy mechanisms.
+
+## Existing installations
+
+Records with legacy versions 1/2 remain intact in SQLite but return a clear migration-required response. The current server will not decrypt or automatically re-encrypt them. Migration requires an explicit owner-assisted procedure selecting new doctor/patient keys. Create a new v3 encounter to test the current workflow.
+
+Old `zones` rows or `instance/kms/root.key` files from the discontinued design may remain in an existing installation to preserve recovery options for old records. They are not loaded or used by the current app and must not be copied into a new deployment. Do not delete them casually: this could destroy the only recovery path for legacy ciphertext. No new clinical key material is written to disk.
 
 ## Reproduce local experiments
 
@@ -77,18 +90,17 @@ The Spark job performs real partitioned category counts and means with warm-up a
 ## Verification
 
 ```powershell
-python -m pytest -q
+python -m pytest -q -p no:cacheprovider
 node --check static/app.js
+node tests/test_client_crypto.mjs
 ```
 
-The tests cover sign-in, CSRF/origin checks, doctor/patient/organizational boundaries, encrypted storage, AAD/ciphertext tampering, replay handling, same-day records, key rotation, budget exhaustion and concurrency, Parquet exports, seeded generation, measured benchmarks, and controlled attack checks. Browser checks exercise sign-in, record encryption/decryption, lab generation, analytics release, and key-management screens.
+The tests execute the actual client module with Web Crypto, including doctor/patient round trips, pair separation, Unicode, wrong keys and altered AAD/ciphertext. API tests verify ciphertext-only storage, doctor-only writes, patient/organizational access, immutable metadata, idempotency, expiration, legacy preservation, privacy-budget concurrency and synthetic exports. An encrypted envelope accepted by the server is only shape-validated: authenticity is checked on the client, where the key exists.
 
-## Deployment boundary
+## Local prototype and repository
 
-This is a local academic prototype for **synthetic data**, not a production medical system or compliance certification. The server binds to loopback and serves HTTP for development. Replace `LocalKMS` with an isolated audited provider/HSM, isolate secrets from the application account, configure TLS at the reverse proxy and mutual TLS between separated services, and run a production WSGI server before deployment. Setting `CRYPTHEALTH_HTTPS=1` only sets secure cookies; it does not create TLS certificates or enable HTTPS.
+Use fictional data only. This is not a security audit or a production clinical service. The application host delivers the JavaScript and remains a trust boundary: malicious client code, a compromised browser or an attacker with code-delivery access can capture secrets. HTTPS, trusted client delivery, verified practitioner enrollment, patient consent, session/identity lifecycle, and independent review are required for a real service. Profiles, dates, relationships and operational metadata remain visible to the application. Session tokens are hashed, HttpOnly, SameSite Strict and expire after eight hours.
 
-The default KMS root is `instance/kms/root.key`, separate from the relational database but under the same local OS trust boundary. An alternative is `CRYPTHEALTH_KMS_ROOT`, a Base64-encoded 32-byte random root. Preserve the root: replacing or losing it makes existing wrapped keys and records unreadable. Backups containing historical keys and ciphertext retain their access; KEK rewrapping cannot revoke an already stolen old KEK and old wrapped keys. Back up operational data and keys under separate, restricted procedures.
+`CRYPTHEALTH_DEMO=0` skips demo accounts on a fresh database. `CRYPTHEALTH_HTTPS=1` marks cookies Secure; it does not configure HTTPS itself. `start.ps1` uses the default Python interpreter. The browser lab supports up to 100,000 synthetic records; larger seeded datasets are available through the CLI generator.
 
-Set `CRYPTHEALTH_DEMO=0` **on a fresh instance** to skip demo accounts. It does not remove accounts from an existing database. Demo credentials are never suitable for deployment. Public doctor registration currently trusts a selected hospital, and patient linking trusts a supplied patient identifier; a real service needs verified practitioner enrollment and a patient consent workflow. Profiles and relationship metadata are not encrypted. Session tokens are random, hashed at rest, HttpOnly, SameSite Strict, and expire after eight hours. The local sign-in rate limiter is per process and resets on restart.
-
-The application checks roles on every protected request, authenticates record metadata, and logs successful access and key rotation. It does not detect a privileged attacker rolling back the entire database, guarantee audit immutability, provide key expiry/revocation/crypto-shredding workflows, or protect a compromised application host. Browser plaintext is discarded on dialog close/sign-out; JavaScript cannot guarantee physical memory erasure. Production needs identity lifecycle, consent, incident response, backup restore tests, key lifecycle policy, and an independent security review.
+The public `wassimLNS/tp3app1` repository includes research outputs and extraction artifacts at the user's request, without a `.gitignore`. The local database and old root key were excluded from publication. Inspect staged files before future pushes, especially generated test files and any privately retained keys. Newly generated keys must remain outside version control.

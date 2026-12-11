@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import io
 import json
@@ -14,11 +15,9 @@ from pathlib import Path
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from cryptography.exceptions import InvalidTag
 from flask import Flask, g, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
-from crypto_service import LocalKMS
 from research import simulation, benchmark, security_experiments
 
 BASE = Path(__file__).resolve().parent
@@ -33,11 +32,9 @@ def uid(): return str(uuid.uuid4())
 
 def create_app(config=None):
     app = Flask(__name__, static_folder="static")
-    app.config.update(DATABASE=str(BASE/"instance"/"crypthealth.sqlite3"), KMS_PATH=str(BASE/"instance"/"kms"/"root.key"), SEED_DEMO=True, COOKIE_SECURE=False, MAX_CONTENT_LENGTH=100_000)
+    app.config.update(DATABASE=str(BASE/"instance"/"crypthealth.sqlite3"), SEED_DEMO=True, COOKIE_SECURE=False, MAX_CONTENT_LENGTH=100_000)
     if config: app.config.update(config)
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
-    kms = LocalKMS(app.config["KMS_PATH"], app.config.get("KMS_ROOT"))
-    app.extensions["kms"] = kms
     attempts=defaultdict(deque)
 
     def db():
@@ -128,17 +125,12 @@ def create_app(config=None):
     @app.errorhandler(HTTPException)
     def http_error(error): return jsonify(error=error.description),error.code
 
-    @app.errorhandler(InvalidTag)
-    def integrity_error(error):
-        db().rollback()
-        return jsonify(error="Integrity verification failed. This record cannot be opened."),409
-
     @app.get("/")
     def index(): return send_from_directory(app.static_folder,"index.html")
 
     @app.get("/api/config")
     def config_api():
-        return jsonify(demo=app.config["SEED_DEMO"],hospitals=[dict(r) for r in db().execute("SELECT h.*,w.name AS wilaya FROM hospitals h JOIN wilayas w ON w.id=h.wilaya_id")],diseases=DISEASES)
+        return jsonify(crypto_mode="client_owned_v3",demo=app.config["SEED_DEMO"],hospitals=[dict(r) for r in db().execute("SELECT h.*,w.name AS wilaya FROM hospitals h JOIN wilayas w ON w.id=h.wilaya_id")],diseases=DISEASES)
 
     def establish(user):
         token=secrets.token_urlsafe(32)
@@ -233,10 +225,12 @@ def create_app(config=None):
             where+=" AND r.patient_id=?"
             args.append(request.args["patient"])
         if request.args.get("code"):
-            code=request.args["code"].upper()
-            if code not in DISEASES: fail("Choose a supported disease code.")
+            fail("Clinical search requires a locally generated pair token, not a plaintext disease code.")
+        if request.args.get("token"):
+            token=request.args["token"]
+            if not re.fullmatch(r"[0-9a-f]{32}",token): fail("Invalid blind index.")
             where+=" AND r.disease_token=?"
-            args.append(kms.token("disease",code))
+            args.append(token)
         rows=db().execute(f"SELECT r.id,r.patient_id,r.doctor_id,r.created_at,r.status,r.version,u.name AS patient_name,d.name AS doctor_name,h.name AS hospital_name FROM records r JOIN users u ON u.id=r.patient_id JOIN users d ON d.id=r.doctor_id JOIN hospitals h ON h.id=r.hospital_id WHERE {where} ORDER BY r.created_at DESC",args).fetchall()
         return jsonify(records=[dict(r) for r in rows])
 
@@ -246,40 +240,62 @@ def create_app(config=None):
         where,args=scope_sql()
         row=db().execute(f"SELECT r.* FROM records r WHERE r.id=? AND {where}",[ident]+args).fetchone()
         if row is None: fail("Record not found.",404)
-        clinical=kms.decrypt(db(),row)
-        audit("record.opened",ident,row["hospital_id"])
+        if row["version"] != 3:
+            fail("Legacy server-encrypted record preserved. Owner-assisted migration is required; server decryption is disabled.",409)
+        audit("record.ciphertext_fetched",ident,row["hospital_id"])
         db().commit()
-        return jsonify(id=ident,clinical=clinical,algorithm="AES-256-GCM",integrity="verified",ciphertext=row["ciphertext"],version=row["version"])
+        # No key, plaintext or wrapped key is returned: verification happens on the device.
+        return jsonify(record={k:row[k] for k in ("id","patient_id","doctor_id","hospital_id","created_at","status","version","disease_token","medicine_token","ciphertext")})
 
-    def save_record(doctor,patient,body,request_id):
-        record={"id":uid(),"doctor_id":doctor["id"],"patient_id":patient,"hospital_id":doctor["hospital_id"],"created_at":now(),"version":2,"status":body["status"],"disease_token":kms.token("disease",body["code"]),"medicine_token":kms.token("medicine",body["treatment"])}
-        ciphertext,wrapped=kms.encrypt(db(),record,{k:body[k] for k in ("diagnosis","treatment","notes","code")})
-        db().execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",(record["id"],patient,doctor["id"],doctor["hospital_id"],record["created_at"],body["status"],2,ciphertext,wrapped,record["disease_token"],record["medicine_token"],request_id))
-        return record["id"]
+    @app.post("/api/records/prepare")
+    def prepare_record():
+        require("doctor")
+        body=data()
+        if set(body)-{"patient_id","status","request_id"}: fail("Keys and clinical plaintext must stay on your device.")
+        patient=text(body,"patient_id",100)
+        request_id=text(body,"request_id",100)
+        status=text(body,"status",30)
+        if status not in ("Active","Follow-up","Resolved"): fail("Invalid status.")
+        if not db().execute("SELECT 1 FROM relationships WHERE doctor_id=? AND patient_id=?",(g.user["id"],patient)).fetchone(): fail("Add this patient to your care first.",403)
+        db().execute("BEGIN IMMEDIATE")
+        previous=db().execute("SELECT * FROM preparations WHERE doctor_id=? AND request_id=?",(g.user["id"],request_id)).fetchone()
+        if previous:
+            if previous["patient_id"]!=patient or previous["status"]!=status: fail("Submission ID is already bound to another encounter.",409)
+            if previous["expires"]<time.time(): fail("Preparation expired. Start a new record.",409)
+            meta={k:previous[k] for k in ("id","patient_id","doctor_id","hospital_id","created_at","status","version")}
+        else:
+            meta={"id":uid(),"patient_id":patient,"doctor_id":g.user["id"],"hospital_id":g.user["hospital_id"],"created_at":now(),"status":status,"version":3}
+            db().execute("INSERT INTO preparations VALUES (?,?,?,?,?,?,?,?,?,?)",(meta["id"],patient,meta["doctor_id"],meta["hospital_id"],meta["created_at"],status,3,request_id,time.time()+1800,"pending"))
+        db().commit()
+        return jsonify(record=meta)
 
     @app.post("/api/records")
     def create_record():
         require("doctor")
         body=data()
-        patient=text(body,"patient_id",100)
-        request_id=text(body,"request_id",100)
-        if not db().execute("SELECT 1 FROM relationships WHERE doctor_id=? AND patient_id=?",(g.user["id"],patient)).fetchone(): fail("Add this patient to your care first.",403)
-        previous=db().execute("SELECT id FROM records WHERE doctor_id=? AND request_id=?",(g.user["id"],request_id)).fetchone()
-        if previous: return jsonify(id=previous[0],replayed=True),200
-        clean={k:text(body,k,4000,k!="notes") for k in ("diagnosis","treatment","notes")}
-        clean["code"]=text(body,"code",10).upper()
-        clean["status"]=text(body,"status",30)
-        if clean["code"] not in DISEASES or clean["status"] not in ("Active","Follow-up","Resolved"): fail("Choose a supported diagnosis code and record status.")
+        if set(body)!={"id","ciphertext","disease_token","medicine_token"}: fail("Submit only the prepared ID, ciphertext and blind indexes. Keys and clinical plaintext are prohibited.")
+        ident=text(body,"id",100)
+        ciphertext=text(body,"ciphertext",70000)
+        tokens=[text(body,k,32) for k in ("disease_token","medicine_token")]
+        if any(not re.fullmatch(r"[0-9a-f]{32}",t) for t in tokens): fail("Invalid blind index.")
         try:
-            db().execute("BEGIN IMMEDIATE")
-            ident=save_record(g.user,patient,clean,request_id)
-            audit("record.created",ident,g.user["hospital_id"])
-            db().commit()
-        except sqlite3.IntegrityError:
+            packed=base64.b64decode(ciphertext,validate=True)
+            if not 30<=len(packed)<=52000: raise ValueError()
+        except (ValueError,base64.binascii.Error): fail("Invalid AES-GCM envelope.")
+        db().execute("BEGIN IMMEDIATE")
+        prep=db().execute("SELECT * FROM preparations WHERE id=? AND doctor_id=?",(ident,g.user["id"])).fetchone()
+        if not prep: fail("Record preparation not found.",404)
+        previous=db().execute("SELECT * FROM records WHERE id=?",(ident,)).fetchone()
+        if previous:
+            if previous["ciphertext"]!=ciphertext or [previous["disease_token"],previous["medicine_token"]]!=tokens: fail("A saved record cannot be replaced using its submission ID.",409)
             db().rollback()
-            previous=db().execute("SELECT id FROM records WHERE doctor_id=? AND request_id=?",(g.user["id"],request_id)).fetchone()
-            if previous: return jsonify(id=previous[0],replayed=True),200
-            raise
+            return jsonify(id=ident,replayed=True)
+        if prep["expires"]<time.time(): fail("Preparation expired. Start a new record.",409)
+        if not db().execute("SELECT 1 FROM relationships WHERE doctor_id=? AND patient_id=?",(g.user["id"],prep["patient_id"])).fetchone(): fail("Patient is no longer in your care.",403)
+        db().execute("INSERT INTO records VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",(ident,prep["patient_id"],prep["doctor_id"],prep["hospital_id"],prep["created_at"],prep["status"],3,ciphertext,"",*tokens,prep["request_id"]))
+        db().execute("UPDATE preparations SET state='saved' WHERE id=?",(ident,))
+        audit("record.client_encrypted_created",ident,g.user["hospital_id"])
+        db().commit()
         return jsonify(id=ident),201
 
     @app.get("/api/analytics")
@@ -296,7 +312,7 @@ def create_app(config=None):
         body=data()
         code=text(body,"code",10).upper()
         eps=body.get("epsilon")
-        if code not in DISEASES or isinstance(eps,bool) or eps not in (.1,.25,.5,1): fail("Choose a supported code and epsilon (0.1, 0.25, 0.5 or 1).")
+        if code != "ALL" or isinstance(eps,bool) or eps not in (.1,.25,.5,1): fail("Only ALL-patient counts are available without clinical index keys; choose epsilon 0.1, 0.25, 0.5 or 1.")
         scope=g.user["role"]+":"+(g.user["hospital_id"] or g.user["wilaya_id"] or "national")
         where,args=scope_sql()
         # Serialize budget checks, query, and ledger insert across simultaneous requests.
@@ -311,7 +327,7 @@ def create_app(config=None):
         if spent+eps>5+1e-9:
             db().rollback()
             fail("The shared privacy budget is exhausted. No new answer was released.",409)
-        count=db().execute(f"SELECT COUNT(DISTINCT patient_id) FROM records r WHERE {where} AND disease_token=?",args+[kms.token("disease",code)]).fetchone()[0]
+        count=db().execute(f"SELECT COUNT(DISTINCT patient_id) FROM records r WHERE {where}",args).fetchone()[0]
         # SystemRandom provides independent CSPRNG draws; one person contributes at most one.
         u=(secrets.randbits(53)+.5)/(2**53)-.5
         noise=-math.copysign(1,u)*math.log1p(-2*abs(u))/eps
@@ -328,21 +344,12 @@ def create_app(config=None):
         where,args=scope_sql("a")
         if g.user["role"]=="wilaya": where="a.hospital_id IN (SELECT id FROM hospitals WHERE wilaya_id=?)"
         logs=db().execute(f"SELECT a.id,a.action,a.target,a.created_at,u.name AS actor FROM audit a LEFT JOIN users u ON u.id=a.actor_id WHERE {where} ORDER BY a.id DESC LIMIT 50",args).fetchall()
-        zwhere="1=1" if g.user["role"]=="ministry" else "h.wilaya_id=?" if g.user["role"]=="wilaya" else "h.id=?"
-        zargs=[] if g.user["role"]=="ministry" else [g.user["wilaya_id"] or g.user["hospital_id"]]
-        zones=db().execute(f"SELECT z.id,z.version,h.name,(SELECT COUNT(*) FROM records r WHERE r.hospital_id=h.id) AS records FROM zones z JOIN hospitals h ON h.id=z.id WHERE {zwhere}",zargs).fetchall()
-        return jsonify(audit=[dict(r) for r in logs],zones=[dict(r) for r in zones],provider="Local development KMS",root_storage="Separate local file or CRYPTHEALTH_KMS_ROOT environment variable")
+        return jsonify(audit=[dict(r) for r in logs],provider="Doctor/patient devices only",zones=[])
 
     @app.post("/api/security/rotate")
     def rotate():
-        require("ministry")
-        zone=text(data(),"zone",100)
-        if not db().execute("SELECT 1 FROM zones WHERE id=?",(zone,)).fetchone(): fail("Encryption zone not found.",404)
-        db().execute("BEGIN IMMEDIATE")
-        result=kms.rotate(db(),zone)
-        audit("zone.rotated",zone,zone)
-        db().commit()
-        return jsonify(**result)
+        require("hospital","wilaya","ministry")
+        fail("The server holds no clinical keys and cannot rotate them.",409)
 
     @app.get("/api/lab")
     def lab_history():
@@ -401,19 +408,8 @@ def create_app(config=None):
                 db().execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",(patient,name,email,hashed,"patient",None,None,"",f"{1972+i}-04-12","Female" if i%2==0 else "Male","",now()))
                 doctor=db().execute("SELECT * FROM users WHERE id=?",(users[i%3][0],)).fetchone()
                 db().execute("INSERT INTO relationships VALUES (?,?)",(doctor["id"],patient))
-                for j in range(1+(i%3==0)):
-                    code=list(DISEASES)[(i+j)%6]
-                    save_record(doctor,patient,{"diagnosis":DISEASES[code]+" — synthetic example", "treatment":"Demonstration care plan; no clinical advice.","notes":"Fictional patient and encounter for project evaluation.","code":code,"status":"Follow-up" if j else "Active"},f"seed-{i}-{j}")
-            # One patient, several doctors, distinct record keys and access boundaries.
-            doctor=db().execute("SELECT * FROM users WHERE id='doctor-yacine'").fetchone()
-            db().execute("INSERT INTO relationships VALUES (?,?)",(doctor["id"],"patient-001"))
-            save_record(doctor,"patient-001",{"diagnosis":"Hypertension — synthetic example","treatment":"Demonstration follow-up plan.","notes":"Second doctor example; fictional encounter.","code":"I10","status":"Active"},"seed-multi")
-        # Upgrade early development envelopes, authenticating their blind indexes as well.
-        for legacy in db().execute("SELECT * FROM records WHERE version=1").fetchall():
-            clinical=kms.decrypt(db(),legacy)
-            updated={**dict(legacy),"version":2}
-            ciphertext,wrapped=kms.encrypt(db(),updated,clinical)
-            db().execute("UPDATE records SET version=2,ciphertext=?,wrapped_key=? WHERE id=?",(ciphertext,wrapped,legacy["id"]))
+            # Pair relationships only: the server never generates clinical keys or seed ciphertext.
+            db().execute("INSERT INTO relationships VALUES (?,?)",("doctor-yacine","patient-001"))
         db().commit()
     return app
 

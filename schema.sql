@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS users (
  specialty TEXT, birth_date TEXT, sex TEXT, phone TEXT, created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS relationships (doctor_id TEXT REFERENCES users(id), patient_id TEXT REFERENCES users(id), PRIMARY KEY(doctor_id,patient_id));
-CREATE TABLE IF NOT EXISTS zones (id TEXT PRIMARY KEY REFERENCES hospitals(id), version INTEGER NOT NULL, wrapped_key TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS records (
  id TEXT PRIMARY KEY, patient_id TEXT NOT NULL REFERENCES users(id), doctor_id TEXT NOT NULL REFERENCES users(id),
  hospital_id TEXT NOT NULL REFERENCES hospitals(id), created_at TEXT NOT NULL, status TEXT NOT NULL,
@@ -22,3 +21,9 @@ CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, cache_key TEXT UNIQUE 
 CREATE TABLE IF NOT EXISTS experiments (id TEXT PRIMARY KEY, user_id TEXT REFERENCES users(id), kind TEXT NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS records_patient ON records(patient_id);
 CREATE INDEX IF NOT EXISTS records_doctor ON records(doctor_id);
+CREATE TABLE IF NOT EXISTS preparations (
+ id TEXT PRIMARY KEY, patient_id TEXT NOT NULL REFERENCES users(id), doctor_id TEXT NOT NULL REFERENCES users(id),
+ hospital_id TEXT NOT NULL REFERENCES hospitals(id), created_at TEXT NOT NULL, status TEXT NOT NULL,
+ version INTEGER NOT NULL, request_id TEXT NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL,
+ UNIQUE(doctor_id,request_id)
+);

@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {generateDoctorSecret,pairKey,keyHex,keyBytes,encryptRecord,decryptRecord} from '../static/client-crypto.mjs';
+const secret=generateDoctorSecret();
+assert.equal(secret.length,64);
+assert.throws(()=>keyBytes('password'));
+const pair=await pairKey(secret,'doctor-A','patient-1');
+assert.equal(keyHex(pair),keyHex(await pairKey(secret,'doctor-A','patient-1')));
+assert.notEqual(keyHex(pair),keyHex(await pairKey(secret,'doctor-B','patient-1')));
+assert.notEqual(keyHex(pair),keyHex(await pairKey(secret,'doctor-A','patient-2')));
+const metadata={id:'record-1',doctor_id:'doctor-A',patient_id:'patient-1',hospital_id:'H',created_at:'2026-12-11T12:00:00+00:00',version:3,status:'Active'};
+const clinical={diagnosis:'Synthétique Ω 🩺',treatment:'Example',notes:'',code:'E11'};
+const r=await encryptRecord(pair,metadata,clinical);
+assert.deepEqual(await decryptRecord(keyBytes(keyHex(pair)),r),clinical);
+assert.notEqual(r.ciphertext,(await encryptRecord(pair,metadata,clinical)).ciphertext);
+for(const field of ['id','doctor_id','patient_id','hospital_id','created_at','status','disease_token','medicine_token'])
+  await assert.rejects(()=>decryptRecord(pair,{...r,[field]:r[field]+'tampered'}));
+await assert.rejects(()=>decryptRecord(pair,{...r,version:2}));
+const packed=Buffer.from(r.ciphertext,'base64');packed[15]^=1;
+await assert.rejects(()=>decryptRecord(pair,{...r,ciphertext:packed.toString('base64')}));
+const wrong=await pairKey(generateDoctorSecret(),'doctor-A','patient-1');
+await assert.rejects(()=>decryptRecord(wrong,r));
+pair.fill(0);wrong.fill(0);
+console.log('Client crypto checks passed: doctor/patient round trip, key separation, Unicode and tamper rejection.');
